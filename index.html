@@ -401,6 +401,8 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .prev-tab td.prev-full { color: var(--warn-fg); font-weight: 700; }
 .prev-tab td.prev-over { color: var(--bad-fg); font-weight: 700; background: var(--bad-bg); }
 .tabs button { font-size: .75rem; }
+.pill.sala { background: var(--ink); color: var(--bg); }
+.pill.sala::before { display: none; }
 .pill.fest { background: var(--idle-bg); color: var(--idle-fg); }
 .pill.fest::before { display: none; }
 .day-fest { opacity: .75; }
@@ -1253,7 +1255,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="main">${p?.cchped ? `<div class="row1"><span class="paz">${CCHPED}</span><span class="pill cchped">Cardiochirurgia pediatrica</span></div>` : p ? `
         <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}</div>
         ${pazMeta(p) ? `<div class="meta">${esc(pazMeta(p))}</div>` : ""}
-        <div class="proc">${esc(p.procedura || "Procedura da definire")}${p.accesso ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
+        <div class="proc">${p.sala ? `<span class="pill sala">Sala ${esc(p.sala)}</span> ` : ""}${esc(p.procedura || "Procedura da definire")}${p.accesso ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
         <div class="meta">${chirList(p).some(Boolean) ? chirList(p).map((n, i) => (n ? `${ROMANI[i]} chirurgo: <strong>${esc(n)}</strong>` : "")).filter(Boolean).join(" · ") : "Chirurghi da assegnare"}${p.note ? ` · ${esc(p.note)}` : ""}</div>`
         : `<div class="empty">Slot libero</div>`}
       </div>
@@ -1391,7 +1393,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const tag = act ? "button" : "div";
         return `<${tag} class="mslot${p?.bozza ? " draft" : ""}${sl.lp ? " mslot-lp" : ""}" ${act ? `data-act="${act}" data-date="${d}" data-slot="${sl.k}"` : ""}>
           <span class="mtime">${sl.lp ? "LP " + (sl.ora === "A seguire" ? "seg." : sl.ora) : sl.k === "s1" ? "8:00" : "A seg."}</span>
-          <span class="mtxt">${p?.cchped ? `<strong>${CCHPED}</strong>` : p ? `<strong>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</strong><small>${esc(p.procedura || "procedura da definire")}${p.accesso ? " · " + esc(p.accesso) : ""}</small>` : `<span class="muted">Libero</span>`}</span>
+          <span class="mtxt">${p?.cchped ? `<strong>${CCHPED}</strong>` : p ? `<strong>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</strong><small>${p.sala ? "Sala " + esc(p.sala) + " · " : ""}${esc(p.procedura || "procedura da definire")}${p.accesso ? " · " + esc(p.accesso) : ""}</small>` : `<span class="muted">Libero</span>`}</span>
           ${st && st !== "cchped" ? `<span class="pill st-${st}">${STATI[st]}</span>` : ""}</${tag}>`;
       }), true)}</div></div>`);
     });
@@ -2767,6 +2769,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </fieldset>
       ${field("procedura", "Procedura", p.procedura, 'data-req="Procedura"')}
       ${accessoField(p.accesso, true)}
+      ${sl.lp ? "" : `<div class="field"><span class="lab" id="lab-sala">Sala operatoria <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-sala">
+        ${["1", "2", "3"].map((n) => `<label><input type="radio" name="sala" value="${n}" ${p.sala === n ? "checked" : ""}><span>Sala ${n}</span></label>`).join("")}<label><input type="radio" name="sala" value="" ${!p.sala ? "checked" : ""}><span>Non indicata</span></label></div></div>`}
       <fieldset class="chir-box" id="chir-box"><legend>Équipe chirurgica</legend>
         ${Array.from({ length: nRows }, (_, i) => chirRow(i, ch[i])).join("")}
         <button type="button" class="btn small ghost" id="chir-add" ${nRows >= 4 ? "hidden" : ""}>+ Aggiungi IV chirurgo</button>
@@ -2805,7 +2809,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
       const prima = daLista && altrove(attesaId);
       if (prima && S.programma[prima.dataProgrammata]?.slots?.[prima.slot]?.attesaId === attesaId) await saveSlot(prima.dataProgrammata, prima.slot, null);
-      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza });
+      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza, ...(fd.get("sala") ? { sala: fd.get("sala") } : {}) });
       toast((bozza ? "Bozza salvata" : "Intervento confermato") + (daLista ? (prima ? ` · spostato dal ${fmtNum(prima.dataProgrammata)}` : "") : " · scheda creata in lista d'attesa"));
     }, (form, check) => {
       form.addEventListener("change", (e) => {
@@ -2923,7 +2927,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const rooms = lpRooms(date), r = roomId ? rooms.find((x) => x.id === roomId) : null;
     openSheet(`<form><h2>${r ? "Modifica sala LP" : "Aggiungi sala LP"}</h2><p class="sub">${fmtDay(date)} · in parallelo alla sala ordinaria</p>
       <div class="grid2">${field("lp-inizio", "Inizio", r?.inizio || "08:00", 'type="time" step="900" data-req="Ora di inizio"')}
-      ${field("lp-sala", 'Sala <span class="opt">(facoltativa)</span>', r?.sala || "", 'autocomplete="off"')}</div>
+      <div class="field"><span class="lab" id="lab-lpsala">Sala <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-lpsala">
+        ${[...["SALA 1", "SALA 2", "SALA 3"], ...(r?.sala && !/^SALA [123]$/.test(r.sala) ? [r.sala] : [])].map((n) => `<label><input type="radio" name="lp-sala" value="${esc(n)}" ${r?.sala === n ? "checked" : ""}><span>${esc(n.replace(/^SALA /, "Sala "))}</span></label>`).join("")}<label><input type="radio" name="lp-sala" value="" ${!r?.sala ? "checked" : ""}><span>Non indicata</span></label></div></div></div>
       <p class="hint" style="margin:0">Il primo intervento parte all'ora di inizio, gli altri "a seguire": li aggiungi con <strong>+ Aggiungi intervento</strong>. Negli slot LP vanno i pazienti del foglio LIBERA PROFESSIONE o inseriti a mano.</p>
       <div class="bar"><span class="spacer"></span><button type="button" class="btn" data-cancel>Annulla</button><button type="submit" class="btn primary">${r ? "Salva" : "Aggiungi sala LP"}</button></div></form>`,
     async (fd) => {
@@ -3551,7 +3556,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     slotsDi(date).forEach((sl) => {
       const p = S.programma[date]?.slots?.[sl.k];
       if (sl.lp && sl.label.startsWith("LP · 1°")) { y += 2; T("SALA LP (LIBERA PROFESSIONE)" + (sl.sala ? " - " + sl.sala.toUpperCase() : "") + " - INIZIO ORE " + sl.ora, 12, "bold", [92, 61, 140]); y += 1; }
-      T(`${sl.label.toUpperCase()}  ·  ${sl.ora.toUpperCase()}`, 10.5, "bold", sl.lp ? [92, 61, 140] : [11, 110, 95]);
+      T(`${sl.label.toUpperCase()}  ·  ${sl.ora.toUpperCase()}${!sl.lp && p?.sala ? "  ·  SALA " + p.sala : ""}`, 10.5, "bold", sl.lp ? [92, 61, 140] : [11, 110, 95]);
       y += 1;
       if (!p) { T("Slot libero", 11, "italic", [90, 100, 97]); }
       else if (p.cchped) { T(CCHPED + " - cardiochirurgia pediatrica", 14, "bold"); }
