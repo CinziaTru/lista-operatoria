@@ -403,6 +403,9 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .tabs button { font-size: .75rem; }
 .pill.sala { background: var(--ink); color: var(--bg); }
 .pill.sala::before { display: none; }
+.pill.ssn { background: var(--accent-soft); color: var(--accent); }
+.lp-head.ssn { border-top-color: var(--accent); color: var(--accent); }
+.slot.slot-ssn { border-left: 4px solid var(--accent); }
 .pill.fest { background: var(--idle-bg); color: var(--idle-fg); }
 .pill.fest::before { display: none; }
 .day-fest { opacity: .75; }
@@ -1119,8 +1122,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const lpKey = (r, i) => (r.legacy ? "lp" + i : `lp_${r.id}_${i}`);
   const oraBreve = (hhmm) => String(hhmm || "").replace(/^0(\d)/, "$1");
   const lpSlotsRoom = (r) => Array.from({ length: r.n || 1 }, (_, j) => ({
-    k: lpKey(r, j + 1), ora: j === 0 ? oraBreve(r.inizio) : "A seguire", label: `LP · ${j + 1}° intervento`,
-    sub: `${r.sala ? r.sala + " · " : ""}${j === 0 ? "inizio ore " + oraBreve(r.inizio) : "a seguire"}`, lp: true, room: r.id, sala: r.sala }));
+    k: lpKey(r, j + 1), ora: j === 0 ? oraBreve(r.inizio) : "A seguire", label: `${r.tipo === "SSN" ? "SSN" : "LP"} · ${j + 1}° intervento`,
+    sub: `${r.sala ? r.sala + " · " : ""}${j === 0 ? "inizio ore " + oraBreve(r.inizio) : "a seguire"}`, lp: r.tipo !== "SSN", extra: true, tipo: r.tipo === "SSN" ? "SSN" : "LP", room: r.id, sala: r.sala }));
   const lpSlotsDi = (date) => lpRooms(date).flatMap(lpSlotsRoom);
   const slotsDi = (date) => [...SLOTS, ...lpSlotsDi(date)];
   const findSlot = (date, k) => slotsDi(date).find((x) => x.k === k) || { k, ora: "", label: String(k).startsWith("lp") ? "LP" : String(k), sub: "", lp: String(k).startsWith("lp") };
@@ -1237,7 +1240,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const changed = opts.highlight && (isNewForMe(S.programma[date]) || isNewForMe(S.esecuzione[date]));
     const actions = [];
     if (S.role === "admin") actions.push(`<button class="btn small" data-act="prog" data-date="${date}" data-slot="${sl.k}">${p ? "Modifica" : "Programma"}</button>`);
-    if (S.role === "admin" && !p && !sl.lp) actions.push(`<button class="btn small" data-act="cchped" data-date="${date}" data-slot="${sl.k}">${CCHPED}</button>`);
+    if (S.role === "admin" && !p && !sl.extra) actions.push(`<button class="btn small" data-act="cchped" data-date="${date}" data-slot="${sl.k}">${CCHPED}</button>`);
     if (p?.cchped) actions.splice(1); // niente stato di sala: lo slot è della cardiochirurgia pediatrica
     else if (p && (S.role === "admin" || S.role === "team")) actions.push(`<button class="btn small primary" data-act="exec" data-date="${date}" data-slot="${sl.k}">Aggiorna stato</button>`);
     if (p && S.role === "admin" && x?.stato === "rinviato" && p.attesaId) actions.push(`<button class="btn small ghost" data-act="back" data-date="${date}" data-slot="${sl.k}">Rimetti in lista d'attesa</button>`);
@@ -1250,7 +1253,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         ${x.noteOp ? `<div>Note: ${esc(x.noteOp)}</div>` : ""}
       </div>`;
     }
-    return `<article class="slot${p?.cchped ? " slot-cchped" : ""}${changed ? " changed" : ""}${p?.bozza ? " draft" : ""}${sl.lp ? " slot-lp" : ""}">
+    return `<article class="slot${p?.cchped ? " slot-cchped" : ""}${changed ? " changed" : ""}${p?.bozza ? " draft" : ""}${sl.lp ? " slot-lp" : sl.extra ? " slot-ssn" : ""}">
       <div class="time"><b class="${sl.ora.length > 5 ? "long" : ""}">${sl.ora}</b><span>${sl.label}</span></div>
       <div class="main">${p?.cchped ? `<div class="row1"><span class="paz">${CCHPED}</span><span class="pill cchped">Cardiochirurgia pediatrica</span></div>` : p ? `
         <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}</div>
@@ -1301,11 +1304,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       tail = `<button class="btn small ghost" data-act="unsat" data-date="${date}">Togli la seduta del sabato</button>`;
     const by = doc?.updatedAt ? `<div class="meta muted" style="font-size:var(--fs-sm)">Ultima modifica: ${fmtStamp(doc.updatedAt)}${doc.updatedBy ? ` da <span data-uid="${esc(doc.updatedBy)}">…</span>` : ""}</div>` : "";
     return `<section class="day" aria-label="${esc(fmtDay(date))}">
-      <div class="day-head"><h3 class="${isToday ? "today" : ""}">${isToday ? "Oggi · " : ""}${fmtDay(date)}</h3>${pills.join("")}${S.role === "admin" ? `<button class="btn small lp-btn" data-act="lp" data-date="${date}">AGGIUNGI SALA LP</button>` : ""}</div>
+      <div class="day-head"><h3 class="${isToday ? "today" : ""}">${isToday ? "Oggi · " : ""}${fmtDay(date)}</h3>${pills.join("")}${S.role === "admin" ? `<button class="btn small lp-btn" data-act="lp" data-date="${date}">AGGIUNGI SALA</button>` : ""}</div>
       ${coppia(date, SLOTS.map((sl) => slotCard(date, sl, opts)))}
       ${lpRooms(date).map((r) => {
         const sl = lpSlotsRoom(r), vuota = !sl.some((x) => doc.slots?.[x.k]), ultimoVuoto = r.n > 1 && !doc.slots?.[sl[sl.length - 1].k];
-        return `<div class="lp-head"><span class="pill lp">SALA LP</span><strong>${r.sala ? esc(r.sala) + " · " : ""}inizio ore ${esc(oraBreve(r.inizio))}</strong>
+        return `<div class="lp-head${r.tipo === "SSN" ? " ssn" : ""}"><span class="pill ${r.tipo === "SSN" ? "ssn" : "lp"}">SALA ${r.tipo === "SSN" ? "SSN" : "LP"}</span><strong>${r.sala ? esc(r.sala) + " · " : ""}inizio ore ${esc(oraBreve(r.inizio))}</strong>
         ${S.role === "admin" && !r.legacy ? `<button class="btn small ghost" data-act="lp" data-date="${date}" data-room="${esc(r.id)}">Modifica</button>${vuota ? `<button class="btn small ghost" data-act="lp-del" data-date="${date}" data-room="${esc(r.id)}">Togli sala</button>` : ""}` : ""}
         ${S.role === "admin" && r.legacy && vuota ? `<button class="btn small ghost" data-act="lp-del" data-date="${date}" data-room="">Togli sala</button>` : ""}</div>
         ${sl.map((x) => slotCard(date, x, opts)).join("")}
@@ -1392,7 +1395,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const act = S.role === "admin" ? "prog" : p && S.role === "team" ? "exec" : "";
         const tag = act ? "button" : "div";
         return `<${tag} class="mslot${p?.bozza ? " draft" : ""}${sl.lp ? " mslot-lp" : ""}" ${act ? `data-act="${act}" data-date="${d}" data-slot="${sl.k}"` : ""}>
-          <span class="mtime">${sl.lp ? "LP " + (sl.ora === "A seguire" ? "seg." : sl.ora) : sl.k === "s1" ? "8:00" : "A seg."}</span>
+          <span class="mtime">${sl.extra ? sl.tipo + " " + (sl.ora === "A seguire" ? "seg." : sl.ora) : sl.k === "s1" ? "8:00" : "A seg."}</span>
           <span class="mtxt">${p?.cchped ? `<strong>${CCHPED}</strong>` : p ? `<strong>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</strong><small>${p.sala ? "Sala " + esc(p.sala) + " · " : ""}${esc(p.procedura || "procedura da definire")}${p.accesso ? " · " + esc(p.accesso) : ""}</small>` : `<span class="muted">Libero</span>`}</span>
           ${st && st !== "cchped" ? `<span class="pill st-${st}">${STATI[st]}</span>` : ""}</${tag}>`;
       }), true)}</div></div>`);
@@ -2769,7 +2772,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </fieldset>
       ${field("procedura", "Procedura", p.procedura, 'data-req="Procedura"')}
       ${accessoField(p.accesso, true)}
-      ${sl.lp ? "" : `<div class="field"><span class="lab" id="lab-sala">Sala operatoria <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-sala">
+      ${sl.extra ? "" : `<div class="field"><span class="lab" id="lab-sala">Sala operatoria <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-sala">
         ${["1", "2", "3"].map((n) => `<label><input type="radio" name="sala" value="${n}" ${p.sala === n ? "checked" : ""}><span>Sala ${n}</span></label>`).join("")}<label><input type="radio" name="sala" value="" ${!p.sala ? "checked" : ""}><span>Non indicata</span></label></div></div>`}
       <fieldset class="chir-box" id="chir-box"><legend>Équipe chirurgica</legend>
         ${Array.from({ length: nRows }, (_, i) => chirRow(i, ch[i])).join("")}
@@ -2782,8 +2785,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <div class="field"><label for="sp-slot">Slot</label><select id="sp-slot"><option value="">Scegli prima la seduta</option></select></div>
         <p class="hint" id="sp-msg" aria-live="polite" style="margin:0"></p>
         <div class="loc-bar"><button type="button" class="btn primary" id="sp-go">Sposta qui</button><button type="button" class="btn" id="sp-annulla">Annulla</button></div></div>` : ""}
-      ${S.programma[date]?.slots?.[k] && !sl.lp && !p.cchped ? `<div class="prog-pan" id="sa-pan" hidden></div>` : ""}
-      ${saveBar(S.programma[date]?.slots?.[k] ? `<button type="button" class="btn danger" id="p-clear">Libera lo slot</button><button type="button" class="btn" id="p-sposta">Sposta</button>${!sl.lp && !p.cchped ? `<button type="button" class="btn" id="p-avanti">Sposta tutti in avanti da qui</button>` : ""}` : "")}
+      ${S.programma[date]?.slots?.[k] && !sl.extra && !p.cchped ? `<div class="prog-pan" id="sa-pan" hidden></div>` : ""}
+      ${saveBar(S.programma[date]?.slots?.[k] ? `<button type="button" class="btn danger" id="p-clear">Libera lo slot</button><button type="button" class="btn" id="p-sposta">Sposta</button>${!sl.extra && !p.cchped ? `<button type="button" class="btn" id="p-avanti">Sposta tutti in avanti da qui</button>` : ""}` : "")}
     </form>`, async (fd, form, bozza) => {
       let chir = fd.getAll("chir").map((v) => v.trim());
       while (chir.length && !chir[chir.length - 1]) chir.pop();
@@ -2925,27 +2928,31 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Sala LP: si aggiunge indicando l'ora di inizio (mattino, pomeriggio o tutto il giorno) e, se serve, il nome della sala
   function sheetLP(date, roomId) {
     const rooms = lpRooms(date), r = roomId ? rooms.find((x) => x.id === roomId) : null;
-    openSheet(`<form><h2>${r ? "Modifica sala LP" : "Aggiungi sala LP"}</h2><p class="sub">${fmtDay(date)} · in parallelo alla sala ordinaria</p>
+    openSheet(`<form><h2>${r ? "Modifica sala" : "Aggiungi sala"}</h2><p class="sub">${fmtDay(date)} · in parallelo alla sala ordinaria</p>
+      <div class="field"><span class="lab" id="lab-lptipo">Tipo di sala</span><div class="seg" role="radiogroup" aria-labelledby="lab-lptipo" data-req="Tipo di sala" data-radio="lp-tipo">
+        <label><input type="radio" name="lp-tipo" value="SSN" ${r && r.tipo === "SSN" ? "checked" : ""}><span>SSN (sala normale)</span></label>
+        <label><input type="radio" name="lp-tipo" value="LP" ${r && r.tipo !== "SSN" ? "checked" : ""}><span>LP (libera professione)</span></label></div></div>
       <div class="grid2">${field("lp-inizio", "Inizio", r?.inizio || "08:00", 'type="time" step="900" data-req="Ora di inizio"')}
       <div class="field"><span class="lab" id="lab-lpsala">Sala <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-lpsala">
         ${[...["SALA 1", "SALA 2", "SALA 3"], ...(r?.sala && !/^SALA [123]$/.test(r.sala) ? [r.sala] : [])].map((n) => `<label><input type="radio" name="lp-sala" value="${esc(n)}" ${r?.sala === n ? "checked" : ""}><span>${esc(n.replace(/^SALA /, "Sala "))}</span></label>`).join("")}<label><input type="radio" name="lp-sala" value="" ${!r?.sala ? "checked" : ""}><span>Non indicata</span></label></div></div></div>
-      <p class="hint" style="margin:0">Il primo intervento parte all'ora di inizio, gli altri "a seguire": li aggiungi con <strong>+ Aggiungi intervento</strong>. Negli slot LP vanno i pazienti del foglio LIBERA PROFESSIONE o inseriti a mano.</p>
-      <div class="bar"><span class="spacer"></span><button type="button" class="btn" data-cancel>Annulla</button><button type="submit" class="btn primary">${r ? "Salva" : "Aggiungi sala LP"}</button></div></form>`,
+      <p class="hint" style="margin:0">Il primo intervento parte all'ora di inizio, gli altri "a seguire": li aggiungi con <strong>+ Aggiungi intervento</strong>. Nelle sale LP vanno i pazienti in libera professione; nelle sale SSN tutti.</p>
+      <div class="bar"><span class="spacer"></span><button type="button" class="btn" data-cancel>Annulla</button><button type="submit" class="btn primary" data-mode="def">${r ? "Salva" : "Aggiungi sala"}</button></div></form>`,
     async (fd) => {
+      const tipo = fd.get("lp-tipo") === "SSN" ? "SSN" : "LP";
       const inizio = fd.get("lp-inizio") || "08:00", sala = String(fd.get("lp-sala") || "").trim().toUpperCase();
       const cur = clone(S.programma[date] || { data: date, straordinaria: parse(date).getDay() === 6, slots: {} });
       const lista = clone(rooms);
-      if (r) Object.assign(lista.find((x) => x.id === r.id), { inizio, sala });
-      else lista.push({ id: Date.now().toString(36), sala, inizio, n: 1 });
+      if (r) Object.assign(lista.find((x) => x.id === r.id), { inizio, sala, tipo });
+      else lista.push({ id: Date.now().toString(36), sala, inizio, n: 1, tipo });
       lista.sort((a, b) => String(a.inizio).localeCompare(String(b.inizio)));
       cur.lp = lista; cur.updatedAt = Date.now(); cur.updatedBy = S.uid;
       await S.db.doc("programma/" + date).set(cur);
-      toast(r ? "Sala LP aggiornata" : "Sala LP aggiunta");
+      toast(r ? "Sala aggiornata" : `Sala ${tipo} aggiunta`);
     });
   }
 
   // Slot liberi di un giorno (per un paziente LP anche quelli delle sale LP)
-  const slotLiberi = (d, conLP = true) => (d ? [...SLOTS, ...(conLP ? lpSlotsDi(d) : [])].filter((x) => !S.programma[d]?.slots?.[x.k]) : []);
+  const slotLiberi = (d, conLP = true) => (d ? [...SLOTS, ...lpSlotsDi(d).filter((x) => !x.lp || conLP)].filter((x) => !S.programma[d]?.slots?.[x.k]) : []);
   const opzioniSlot = (d, conLP) => slotLiberi(d, conLP).map((x) => `<option value="${x.k}">${x.label} · ${esc(x.ora)}${x.sala ? " · " + esc(x.sala) : ""}</option>`).join("");
   // Sposta un intervento in un altro slot: si porta dietro i dati dello slot e quelli di sala, se ci sono
   async function spostaSlot(date, k, nd, nk) {
@@ -3495,7 +3502,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
           $("#pg_data", box).addEventListener("input", (e) => {
             const d = e.target.value;
             $("#pg-slot", box).innerHTML = opzioniSlot(d, conLP) || `<option value="">Nessuno slot libero</option>`;
-            $("#pg-msg", box).textContent = d && conLP && !lpSlotsDi(d).length ? "Quel giorno non ci sono sale LP: il paziente va nella sala ordinaria o aggiungi una sala LP dalla Settimana." : "";
+            $("#pg-msg", box).textContent = d && conLP && !lpSlotsDi(d).some((x) => x.lp) ? "Quel giorno non ci sono sale LP: il paziente va nella sala ordinaria o aggiungi una sala LP dalla Settimana." : "";
           });
           $("#pg-go", box).addEventListener("click", async () => {
             const d = $("#pg_data", box).value, k = $("#pg-slot", box).value, msg = $("#pg-msg", box);
@@ -3555,8 +3562,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     y += 1; doc.setDrawColor(11, 110, 95); doc.setLineWidth(0.6); doc.line(M, y, W - M, y); y += 8;
     slotsDi(date).forEach((sl) => {
       const p = S.programma[date]?.slots?.[sl.k];
-      if (sl.lp && sl.label.startsWith("LP · 1°")) { y += 2; T("SALA LP (LIBERA PROFESSIONE)" + (sl.sala ? " - " + sl.sala.toUpperCase() : "") + " - INIZIO ORE " + sl.ora, 12, "bold", [92, 61, 140]); y += 1; }
-      T(`${sl.label.toUpperCase()}  ·  ${sl.ora.toUpperCase()}${!sl.lp && p?.sala ? "  ·  SALA " + p.sala : ""}`, 10.5, "bold", sl.lp ? [92, 61, 140] : [11, 110, 95]);
+      if (sl.extra && / · 1°/.test(sl.label)) { y += 2; T((sl.lp ? "SALA LP (LIBERA PROFESSIONE)" : "SALA AGGIUNTIVA (SSN)") + (sl.sala ? " - " + sl.sala.toUpperCase() : "") + " - INIZIO ORE " + sl.ora, 12, "bold", sl.lp ? [92, 61, 140] : [11, 110, 95]); y += 1; }
+      T(`${sl.label.toUpperCase()}  ·  ${sl.ora.toUpperCase()}${!sl.extra && p?.sala ? "  ·  SALA " + p.sala : ""}`, 10.5, "bold", sl.lp ? [92, 61, 140] : [11, 110, 95]);
       y += 1;
       if (!p) { T("Slot libero", 11, "italic", [90, 100, 97]); }
       else if (p.cchped) { T(CCHPED + " - cardiochirurgia pediatrica", 14, "bold"); }
@@ -3704,12 +3711,12 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         if (conLP) {
           const y = top + hh + 2 * sh, rooms = lpRooms(d), viola = [92, 61, 140];
           doc.setDrawColor(190, 200, 197); doc.setLineWidth(0.3);
-          if (fuori || !rooms.length) { doc.setFillColor(242, 245, 244); doc.rect(x, y, cw, shLP, "FD"); if (!fuori) txt("Nessuna sala LP", x + 3, y + 6, 7.5, "italic", mut); return; }
+          if (fuori || !rooms.length) { doc.setFillColor(242, 245, 244); doc.rect(x, y, cw, shLP, "FD"); if (!fuori) txt("Nessuna sala aggiuntiva", x + 3, y + 6, 7.5, "italic", mut); return; }
           doc.setFillColor(243, 239, 249); doc.rect(x, y, cw, shLP, "FD");
           let yy = y + 5.5, tagliati = 0;
           rooms.forEach((r) => {
             if (yy > y + shLP - 8) { tagliati += r.n || 1; return; }
-            txt(pdfSafe(wrap(`SALA LP${r.sala ? " · " + r.sala.toUpperCase() : ""} · ORE ${oraBreve(r.inizio)}`, 7, "bold", cw - 6)[0]), x + 3, yy, 7, "bold", viola); yy += 4.5;
+            txt(pdfSafe(wrap(`SALA ${r.tipo === "SSN" ? "SSN" : "LP"}${r.sala ? " · " + r.sala.toUpperCase() : ""} · ORE ${oraBreve(r.inizio)}`, 7, "bold", cw - 6)[0]), x + 3, yy, 7, "bold", r.tipo === "SSN" ? acc : viola); yy += 4.5;
             // forma compatta: ora e nome sulla stessa riga, sotto intervento e medico referente
             lpSlotsRoom(r).forEach((sl, i) => {
               if (yy > y + shLP - 7) { tagliati++; return; }
