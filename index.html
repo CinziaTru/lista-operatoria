@@ -1702,11 +1702,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const l = lettoDi(lid);
     const candidati = Object.entries(S.attesa).filter(([id, a]) => a.stato !== "eseguito" && !inLetto(id))
       .sort((x, y) => (x[1].ingresso || "9999").localeCompare(y[1].ingresso || "9999") || pazNome(x[1]).localeCompare(pazNome(y[1])));
+    const daLista = !!attesaPre || candidati.length > 0;
     openSheet(`<form><h2>${l.area === "altri" ? "In attesa presso altro reparto" : l.nome}</h2><p class="sub">${l.area === "ti" ? "Terapia intensiva" : l.area === "altri" ? "Paziente non ancora in un nostro letto" : l.agg ? "Reparto · letto aggiuntivo" : "Reparto"}</p>
-      <div class="field"><label for="lt-paz">Paziente</label><select id="lt-paz" name="paz"><option value="">— Scegli dalla lista —</option>
+      <div class="field"><span class="lab" id="lab-modo">Paziente</span><div class="seg" role="radiogroup" aria-labelledby="lab-modo">
+        <label><input type="radio" name="modo" value="lista" ${daLista ? "checked" : ""}><span>Dalla lista d'attesa</span></label>
+        <label><input type="radio" name="modo" value="mano" ${daLista ? "" : "checked"}><span>Compila a mano</span></label></div></div>
+      <div id="lt-lista" ${daLista ? "" : "hidden"}><div class="field"><label for="lt-paz">Paziente in lista d'attesa</label><select id="lt-paz" name="paz" data-req="Paziente"><option value="">— Scegli —</option>
         ${candidati.map(([id, a]) => `<option value="${esc(id)}" ${id === attesaPre ? "selected" : ""}>${esc(pazNome(a))}${a.ingresso ? " · ingresso " + esc(fmtNum(a.ingresso)) : ""}${a.dataProgrammata ? " · intervento " + esc(fmtNum(a.dataProgrammata)) : ""}</option>`).join("")}
-        <option value="__a_mano">Altro paziente (scrivo il nome)</option></select></div>
-      <div class="grid2" id="lt-mano" hidden>${field("cognome", "Cognome", "", 'autocomplete="off"')}${field("nome", "Nome", "", 'autocomplete="off"')}</div>
+        </select>${candidati.length ? "" : `<p class="hint">Nessun paziente disponibile in lista d'attesa: usa «Compila a mano».</p>`}</div></div>
+      <div id="lt-mano" ${daLista ? "hidden" : ""}>
+        <div class="grid2">${field("cognome", "Cognome", "", 'autocomplete="off" data-req="Cognome"')}${field("nome", "Nome", "", 'autocomplete="off"')}</div>
+        ${field("procedura", "Intervento", "", 'autocomplete="off"', "Facoltativo: si può aggiungere anche dopo.")}
+        <div class="grid2">${campoData("ingresso", "Ingresso in ospedale", ymd(today0()))}${campoData("intervento", "Data dell'intervento", "")}</div>
+        <p class="hint">Data dell'intervento: facoltativa, serve per contare le giornate post-operatorie.</p>
+      </div>
       ${l.area === "altri" ? field("reparto", "Reparto in cui si trova", "", 'autocomplete="off" data-req="Reparto"') : ""}
       ${campoData("uscita", l.area === "ti" ? "Trasferimento previsto" : l.area === "altri" ? "Arrivo previsto in reparto" : "Uscita prevista", "")}
       <div class="field"><label for="lt-note">Note del letto</label><textarea id="lt-note" name="note" rows="2"></textarea></div>
@@ -1714,11 +1723,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     async (fd, form) => {
       const pid = fd.get("paz"), t = ymd(today0());
       let dati;
-      if (pid && pid !== "__a_mano") { const a = S.attesa[pid]; dati = { attesaId: pid, cognome: a.cognome || "", nome: a.nome || "", procedura: a.procedura || "", ingresso: a.ingresso && a.ingresso <= t ? a.ingresso : t }; }
-      else { const c = String(fd.get("cognome") || "").trim().toUpperCase(); if (!c) { $(".req-msg", form).textContent = "Scegli il paziente o scrivi il cognome."; throw { code: "silent" }; } dati = { cognome: c, nome: String(fd.get("nome") || "").trim().toUpperCase(), procedura: "", ingresso: t }; }
+      const up = (k) => String(fd.get(k) || "").trim().toUpperCase();
+      if (fd.get("modo") === "lista") { const a = S.attesa[pid]; dati = { attesaId: pid, cognome: a.cognome || "", nome: a.nome || "", procedura: a.procedura || "", ingresso: a.ingresso && a.ingresso <= t ? a.ingresso : t }; }
+      else dati = { cognome: up("cognome"), nome: up("nome"), procedura: up("procedura"), ingresso: fd.get("ingresso") || t, intervento: fd.get("intervento") || "" };
       await salvaLetto(lid, { ...dati, uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), dal: t, ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}) });
       toast(`${pazNome(dati)} → ${l.nome}`);
-    }, (form) => { $("#lt-paz", form).addEventListener("change", (e) => { $("#lt-mano", form).hidden = e.target.value !== "__a_mano"; }); });
+    }, (form) => { form.addEventListener("change", (e) => { if (e.target.name !== "modo") return; $("#lt-lista", form).hidden = e.target.value !== "lista"; $("#lt-mano", form).hidden = e.target.value !== "mano"; form.dispatchEvent(new Event("input")); }); });
   }
   // Letto occupato: uscita prevista, note, sposta in un altro letto, dimetti
   function sheetLetto(lid) {
@@ -1726,6 +1736,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (!b) return sheetAssegna(lid);
     const liberi = (area) => LETTI.filter((x) => !occ(x.id) && (!area || x.area === area));
     openSheet(`<form><h2>${l.nome} · ${esc(pazNome(b))}</h2><p class="sub">${esc(b.procedura || "")}${b.ingresso ? " · ingresso " + esc(fmtNum(b.ingresso)) : ""}${giornataPO(b) ? " · " + esc(giornataPO(b)) : ""}</p>
+      ${b.attesaId ? "" : `<div class="grid2">${field("cognome", "Cognome", b.cognome || "", 'autocomplete="off" data-req="Cognome"')}${field("nome", "Nome", b.nome || "", 'autocomplete="off"')}</div>
+        ${field("procedura", "Intervento", b.procedura || "", 'autocomplete="off"')}
+        <div class="grid2">${campoData("ingresso", "Ingresso in ospedale", b.ingresso || "")}${campoData("intervento", "Data dell'intervento", b.intervento || "")}</div>`}
       ${l.area === "altri" ? field("reparto", "Reparto in cui si trova", b.reparto || "", 'autocomplete="off"') : ""}
       ${campoData("uscita", l.area === "ti" ? "Trasferimento previsto" : l.area === "altri" ? "Arrivo previsto in reparto" : "Uscita prevista", b.uscita || "")}
       <div class="field"><label for="lt-note">Note del letto</label><textarea id="lt-note" name="note" rows="2">${esc(b.note || "")}</textarea></div>
@@ -1735,13 +1748,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           ${l.area === "altri" ? "" : `<option value="__altri">In attesa presso altro reparto</option>`}</select></div>
         <div class="loc-bar"><button type="button" class="btn" id="lt-sposta">Sposta</button></div></div>
       <div class="bar"><button type="button" class="btn danger" id="lt-dimetti">${l.area === "ti" ? "Libera il letto" : l.area === "altri" ? "Togli dall'elenco" : "Dimetti"}</button><span class="spacer"></span><button type="button" class="btn" data-cancel>Chiudi</button><button type="submit" class="btn primary">Salva</button></div></form>`,
-    async (fd) => { await salvaLetto(lid, { ...b, uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}) }); toast("Aggiornato"); },
+    async (fd) => { const up = (k) => String(fd.get(k) || "").trim().toUpperCase();
+      await salvaLetto(lid, { ...b, ...(b.attesaId ? {} : { cognome: up("cognome"), nome: up("nome"), procedura: up("procedura"), ingresso: fd.get("ingresso") || b.ingresso || "", intervento: fd.get("intervento") || "" }), uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}) }); toast("Aggiornato"); },
     (form) => {
       $("#lt-sposta", form).addEventListener("click", async () => {
         let dest = $("#lt-dest", form).value; if (!dest) { toast("Scegli il letto di destinazione"); return; }
         if (dest === "__altri") dest = "X" + Date.now().toString(36);
         const fd = new FormData(form), t = ymd(today0());
         const { reparto, ...resto } = b;
+        if (!b.attesaId) Object.assign(resto, { cognome: String(fd.get("cognome") || b.cognome).trim().toUpperCase(), nome: String(fd.get("nome") ?? b.nome).trim().toUpperCase(), procedura: String(fd.get("procedura") ?? b.procedura).trim().toUpperCase(), ingresso: fd.get("ingresso") || b.ingresso || "", intervento: fd.get("intervento") || "" });
         await salvaLetto(dest, { ...resto, uscita: (isAltri(dest) ? "altri" : lettoDi(dest).area) === l.area ? fd.get("uscita") || "" : "", note: String(fd.get("note") || "").trim().toUpperCase(), dal: t, ...(isAltri(dest) ? { reparto: "" } : {}) });
         await salvaLetto(lid, null); closeSheet(); toast(`${pazNome(b)} → ${isAltri(dest) ? "in attesa presso altro reparto" : lettoDi(dest).nome}`);
       });
