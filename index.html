@@ -1128,7 +1128,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const slotsDi = (date) => [...SLOTS, ...lpSlotsDi(date)];
   const findSlot = (date, k) => slotsDi(date).find((x) => x.k === k) || { k, ora: "", label: String(k).startsWith("lp") ? "LP" : String(k), sub: "", lp: String(k).startsWith("lp") };
   const isSolvente = (a) => a.regime === "SOLV" && !a.sospeso && !a.studio;
-  const STATI = { programmato: "Programmato", insala: "In sala", concluso: "Finito", rinviato: "Rinviato", annullato: "Annullato" };
+  const STATI = { programmato: "Programmato", insala: "In sala", concluso: "Terminato", rinviato: "Rinviato", annullato: "Annullato" };
   const STATI_SCELTA = ["concluso", "annullato", "rinviato"]; // in "Aggiorna stato" si sceglie solo tra questi
   // Classi di priorità per ricoveri programmati (PNGLA 2019-2021)
   const CLASSI = {
@@ -1246,11 +1246,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     else if (p && (S.role === "admin" || S.role === "team")) actions.push(`<button class="btn small primary" data-act="exec" data-date="${date}" data-slot="${sl.k}">Aggiorna stato</button>`);
     if (p && S.role === "admin" && x?.stato === "rinviato" && p.attesaId) actions.push(`<button class="btn small ghost" data-act="back" data-date="${date}" data-slot="${sl.k}">Rimetti in lista d'attesa</button>`);
     let exec = "";
-    if (x && (x.inizio || x.fine || x.anestesista || x.infermieri || x.noteOp || x.bozza)) {
-      exec = `<div class="exec">${x.bozza ? `<div><span class="pill bozza">Dati di sala in bozza</span></div>` : ""}
-        ${x.inizio || x.fine ? `<div>Orario reale: <strong class="mono">${esc(x.inizio || "–")} → ${esc(x.fine || "in corso")}</strong></div>` : ""}
-        ${x.anestesista ? `<div>Anestesista: <strong>${esc(x.anestesista)}</strong></div>` : ""}
-        ${x.infermieri ? `<div>Infermieri: <strong>${esc(x.infermieri)}</strong></div>` : ""}
+    if (x && (x.noteOp || x.bozza)) {
+      exec = `<div class="exec">${x.bozza ? `<div><span class="pill bozza">Stato in bozza</span></div>` : ""}
         ${x.noteOp ? `<div>Note: ${esc(x.noteOp)}</div>` : ""}
       </div>`;
     }
@@ -3017,27 +3014,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="field"><span class="lab" id="lab-st">Stato</span><div class="seg" role="radiogroup" aria-labelledby="lab-st" data-req="Stato" data-radio="stato">
         ${STATI_SCELTA.map((v) => `<label><input type="radio" name="stato" value="${v}" ${v === st ? "checked" : ""}><span>${STATI[v]}</span></label>`).join("")}
       </div></div>
-      <div class="grid2">
-        <div class="field"><label for="inizio">Ingresso in sala</label><input type="time" id="inizio" name="inizio" value="${esc(x.inizio)}" data-req="Ingresso in sala" data-req-when="insala,concluso"></div>
-        <div class="field"><label for="fine">Uscita dalla sala</label><input type="time" id="fine" name="fine" value="${esc(x.fine)}" data-req="Uscita dalla sala" data-req-when="concluso"></div>
-      </div>
-      ${field("anestesista", "Anestesista", x.anestesista, 'autocomplete="off" data-req="Anestesista" data-req-when="concluso"', "Si annota durante o dopo l'intervento.")}
-      ${field("infermieri", "Infermieri", x.infermieri, 'autocomplete="off" data-req="Infermieri" data-req-when="concluso"', "Separa i nomi con una virgola.")}
-      <div class="field"><label for="noteOp">Note operatorie</label><textarea id="noteOp" name="noteOp">${esc(x.noteOp)}</textarea></div>
+      <div class="field"><label for="noteOp">Note <span class="muted">(facoltative)</span></label><textarea id="noteOp" name="noteOp">${esc(x.noteOp)}</textarea></div>
       ${saveBar()}
     </form>`, async (fd, form, bozza) => {
       const cur = clone(S.esecuzione[date] || {});
-      cur[k] = { stato: fd.get("stato") || x.stato || "programmato", inizio: fd.get("inizio"), fine: fd.get("fine"), anestesista: fd.get("anestesista").trim(), infermieri: fd.get("infermieri").trim(), noteOp: fd.get("noteOp").trim(), bozza };
+      cur[k] = { stato: fd.get("stato") || x.stato || "programmato", noteOp: fd.get("noteOp").trim(), bozza };
       cur.updatedAt = Date.now(); cur.updatedBy = S.uid;
       await S.db.doc("esecuzione/" + date).set(cur);
       toast(bozza ? "Bozza salvata" : "Stato confermato");
-    }, (form) => {
-      form.addEventListener("change", (e) => {
-        if (e.target.name !== "stato") return;
-        const hm = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
-        if (e.target.value === "insala" && !form.inizio.value) form.inizio.value = hm;
-        if (e.target.value === "concluso" && !form.fine.value) form.fine.value = hm;
-      });
     });
   }
 
