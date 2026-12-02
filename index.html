@@ -1619,7 +1619,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   ];
   // In attesa presso altri reparti: posti senza numero fisso, documenti letti/X…
   const isAltri = (id) => String(id || "").startsWith("X");
-  const lettoDi = (id) => LETTI.find((l) => l.id === id) || (isAltri(id) ? { id, area: "altri", nome: S.letti?.[id]?.reparto || "Altro reparto" } : undefined);
+  // Letti di appoggio in altri reparti: contano come reparto, esistono solo finché c'è un paziente (documenti letti/P…)
+  const isApp = (id) => String(id || "").startsWith("P");
+  const nomeApp = (id) => { const r = S.letti?.[id]?.appoggio; return "Appoggio" + (r ? " · " + r : ""); };
+  const lettoDi = (id) => LETTI.find((l) => l.id === id) || (isAltri(id) ? { id, area: "altri", nome: S.letti?.[id]?.reparto || "Altro reparto" } : isApp(id) ? { id, area: "rep", app: true, nome: nomeApp(id) } : undefined);
+  const appIds = () => Object.keys(S.letti || {}).filter(isApp).sort((a, b) => String(S.letti[a].dal || "").localeCompare(String(S.letti[b].dal || "")) || a.localeCompare(b));
+  const tuttiLetti = () => [...LETTI, ...appIds().map(lettoDi)];
+  const nuovoApp = () => "P" + Date.now().toString(36);
   const altriIds = () => Object.keys(S.letti || {}).filter(isAltri).sort((a, b) => String(S.letti[a].dal || "").localeCompare(String(S.letti[b].dal || "")) || a.localeCompare(b));
   const occ = (id) => S.letti?.[id] || null;
   const dataInterv = (b) => (b?.attesaId && (S.attesa[b.attesaId]?.dataProgrammata || S.attesa[b.attesaId]?.dataEsecuzione)) || b?.intervento || "";
@@ -1635,7 +1641,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const b = occ(l.id);
     if (!b) return `<button type="button" class="letto libero${l.agg ? " agg" : ""}" data-act="letto" data-letto="${l.id}"><b>${l.nome}</b><span class="muted">Libero</span></button>`;
     const fin = b.uscita ? `<span>${l.area === "ti" ? "Trasferimento previsto" : l.area === "altri" ? "Arrivo previsto" : "Uscita prevista"}: <strong>${breveData(b.uscita)}</strong></span>` : "";
-    return `<button type="button" class="letto pieno${l.agg ? " agg" : ""}${b.uscita && b.uscita <= ymd(today0()) ? " in-uscita" : ""}" data-act="letto" data-letto="${l.id}">
+    return `<button type="button" class="letto pieno${l.agg || l.app ? " agg" : ""}${b.uscita && b.uscita <= ymd(today0()) ? " in-uscita" : ""}" data-act="letto" data-letto="${l.id}">
       <b>${l.nome}</b><span class="paz">${esc(pazNome(b))}${b.attesaId && S.attesa[b.attesaId]?.regime === "SOLV" ? `<span class="lp-tag">LP</span>` : ""}</span>
       <span>${esc(b.procedura || "")}</span><span class="muted">${b.ingresso ? "Ingresso " + breveData(b.ingresso) : ""}${giornataPO(b) ? " · " + giornataPO(b) : ""}</span>${fin}${b.note ? `<span class="nota">${esc(b.note)}</span>` : ""}</button>`;
   }
@@ -1645,7 +1651,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     Object.entries(S.attesa).filter(([id, a]) => a.ingresso && a.ingresso <= t && a.stato !== "eseguito" && !inLetto(id) && !(a.ingresso < t && a.dataProgrammata && a.dataProgrammata < t))
       .sort((x, y) => x[1].ingresso.localeCompare(y[1].ingresso))
       .forEach(([id, a]) => out.push(`<li><strong>${esc(pazNome(a))}</strong> · ingresso ${breveData(a.ingresso)}${a.dataProgrammata ? ` · intervento ${breveData(a.dataProgrammata)}` : ""} <button type="button" class="btn small" data-act="letto-assegna" data-paz="${esc(id)}" data-area="rep">Assegna letto di reparto</button></li>`));
-    LETTI.filter((l) => l.area === "rep" && occ(l.id)).forEach((l) => { const b = occ(l.id), d = dataInterv(b);
+    tuttiLetti().filter((l) => l.area === "rep" && occ(l.id)).forEach((l) => { const b = occ(l.id), d = dataInterv(b);
       if (d && d === t) out.push(`<li><strong>${esc(pazNome(b))}</strong> · ${l.nome} · operato oggi <button type="button" class="btn small" data-act="letto-sposta" data-letto="${l.id}" data-area="ti">Porta in TI</button></li>`); });
     return out;
   }
@@ -1664,7 +1670,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (uscita && d >= uscita && inizioArea === "rep") return null;
       return inizioArea;
     };
-    LETTI.forEach((l) => { const b = occ(l.id); if (!b) return; const iv = dataInterv(b);
+    tuttiLetti().forEach((l) => { const b = occ(l.id); if (!b) return; const iv = dataInterv(b);
       if (l.area === "ti") percorsi.push(percorso("ti", "", iv || ymd(t), b.uscita, ""));
       else if (iv && iv > ymd(t)) percorsi.push(percorso("rep", "", iv, "", b.uscita));
       else { const fine = b.uscita || (iv && gRep ? ymd(addDays(parse(iv), gTI + gRep)) : ""); percorsi.push((d) => (fine && d >= fine ? null : "rep")); } });
@@ -1674,19 +1680,21 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function viewLetti() {
     const nRep = LETTI.filter((l) => l.area === "rep" && !l.agg && occ(l.id)).length, nAgg = LETTI.filter((l) => l.agg && occ(l.id)).length, nTI = LETTI.filter((l) => l.area === "ti" && occ(l.id)).length;
     const prop = proposteLetti(), prev = previsioneLetti(), cfg = S.cfgLetti || {};
-    const cella = (n, tot, extra = 0) => `<td class="${n > tot ? "prev-over" : n === tot ? "prev-full" : ""}">${n} / ${tot}${n > tot ? ` <small>(+${n - tot}${extra ? " aggiunt." : ""})</small>` : ""}</td>`;
-    const altri = altriIds();
-    return `<div class="sec-head"><h2>Letti</h2><span class="muted">Reparto ${nRep}/8${nAgg ? ` · aggiuntivi ${nAgg}/2` : ""} · TI ${nTI}/6${altri.length ? ` · in altri reparti ${altri.length}` : ""}</span></div>
+    const cella = (n, tot, extra = 0) => `<td class="${n > tot ? "prev-over" : n === tot ? "prev-full" : ""}">${n} / ${tot}${n > tot ? ` <small>(+${n - tot}${extra ? " extra" : ""})</small>` : ""}</td>`;
+    const altri = altriIds(), app = appIds();
+    return `<div class="sec-head"><h2>Letti</h2><span class="muted">Reparto ${nRep + app.length}/8${app.length ? ` (${app.length} in appoggio)` : ""}${nAgg ? ` · aggiuntivi ${nAgg}/2` : ""} · TI ${nTI}/6${altri.length ? ` · in altri reparti ${altri.length}` : ""}</span></div>
       ${prop.length ? `<div class="card"><h3>Da sistemare</h3><ul class="prop-letti">${prop.join("")}</ul></div>` : ""}
       <section class="day"><div class="day-head"><h3>Reparto</h3></div><div class="letti">${LETTI.filter((l) => l.area === "rep" && !l.agg).map(lettoCard).join("")}</div>
-        <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti aggiuntivi</h3>${nAgg ? `<span class="pill flag">In uso: ${nAgg}</span>` : ""}</div><div class="letti">${LETTI.filter((l) => l.agg).map(lettoCard).join("")}</div></section>
+        <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti aggiuntivi</h3>${nAgg ? `<span class="pill flag">In uso: ${nAgg}</span>` : ""}</div><div class="letti">${LETTI.filter((l) => l.agg).map(lettoCard).join("")}</div>
+        <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti di appoggio</h3><button type="button" class="btn small" data-act="letto-app">+ Aggiungi letto di appoggio</button></div>
+        ${app.length ? `<div class="letti">${app.map((id) => lettoCard(lettoDi(id))).join("")}</div>` : `<p class="muted" style="margin:0">Nessun letto di appoggio in uso.</p>`}</section>
       <section class="day"><div class="day-head"><h3>Terapia intensiva</h3></div><div class="letti">${LETTI.filter((l) => l.area === "ti").map(lettoCard).join("")}</div></section>
       <section class="day"><div class="day-head"><h3>In attesa presso altri reparti</h3><button type="button" class="btn small" data-act="letto-altri">+ Aggiungi paziente</button></div>
         ${altri.length ? `<div class="letti">${altri.map((id) => lettoCard(lettoDi(id))).join("")}</div>` : `<p class="muted" style="margin:0">Nessun paziente in attesa in altri reparti.</p>`}</section>
       <div class="card"><h3>Previsione prossimi 7 giorni</h3>
         <div style="overflow-x:auto"><table class="imp-tab prev-tab"><thead><tr><th>Giorno</th><th>Reparto (su 8)</th><th>TI (su 6)</th></tr></thead><tbody>
         ${prev.map((r) => `<tr><td>${breveData(r.d)}</td>${cella(r.rep, 8, 1)}${cella(r.ti, 6)}</tr>`).join("")}</tbody></table></div>
-        <p class="hint" style="margin:0">Calcolata da letti occupati, ingressi programmati (data di ingresso nella scheda), date degli interventi e uscite previste. ${gTIgRep(cfg)}</p>
+        <p class="hint" style="margin:0">Il reparto comprende letti aggiuntivi e di appoggio. Calcolata da letti occupati, ingressi programmati (data di ingresso nella scheda), date degli interventi e uscite previste. ${gTIgRep(cfg)}</p>
         <form class="loc-bar" id="f-durate"><label class="check" style="font-weight:400">Giorni tipici in TI dopo l'intervento <input type="number" min="0" max="60" name="giorniTI" value="${durateLetti().gTI}" style="width:70px;min-height:36px;border-radius:8px;border:1px solid var(--line);padding:0 8px"></label>
           <label class="check" style="font-weight:400">Giorni tipici in reparto dopo la TI <input type="number" min="0" max="60" name="giorniReparto" value="${durateLetti().gRep}" style="width:70px;min-height:36px;border-radius:8px;border:1px solid var(--line);padding:0 8px"></label>
           <button type="button" class="btn small" data-act="letti-durate">Salva</button></form></div>`;
@@ -1703,7 +1711,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const candidati = Object.entries(S.attesa).filter(([id, a]) => a.stato !== "eseguito" && !inLetto(id))
       .sort((x, y) => (x[1].ingresso || "9999").localeCompare(y[1].ingresso || "9999") || pazNome(x[1]).localeCompare(pazNome(y[1])));
     const daLista = !!attesaPre || candidati.length > 0;
-    openSheet(`<form><h2>${l.area === "altri" ? "In attesa presso altro reparto" : l.nome}</h2><p class="sub">${l.area === "ti" ? "Terapia intensiva" : l.area === "altri" ? "Paziente non ancora in un nostro letto" : l.agg ? "Reparto · letto aggiuntivo" : "Reparto"}</p>
+    openSheet(`<form><h2>${l.area === "altri" ? "In attesa presso altro reparto" : l.app ? "Letto di appoggio" : l.nome}</h2><p class="sub">${l.area === "ti" ? "Terapia intensiva" : l.area === "altri" ? "Paziente non ancora in un nostro letto" : l.app ? "Reparto · letto di appoggio in un altro reparto" : l.agg ? "Reparto · letto aggiuntivo" : "Reparto"}</p>
       <div class="field"><span class="lab" id="lab-modo">Paziente</span><div class="seg" role="radiogroup" aria-labelledby="lab-modo">
         <label><input type="radio" name="modo" value="lista" ${daLista ? "checked" : ""}><span>Dalla lista d'attesa</span></label>
         <label><input type="radio" name="modo" value="mano" ${daLista ? "" : "checked"}><span>Compila a mano</span></label></div></div>
@@ -1717,6 +1725,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <p class="hint">Data dell'intervento: facoltativa, serve per contare le giornate post-operatorie.</p>
       </div>
       ${l.area === "altri" ? field("reparto", "Reparto in cui si trova", "", 'autocomplete="off" data-req="Reparto"') : ""}
+      ${l.app ? field("appoggio", "Reparto che dà l'appoggio", "", 'autocomplete="off"', "Facoltativo: si può aggiungere anche dopo.") : ""}
       ${campoData("uscita", l.area === "ti" ? "Trasferimento previsto" : l.area === "altri" ? "Arrivo previsto in reparto" : "Uscita prevista", "")}
       <div class="field"><label for="lt-note">Note del letto</label><textarea id="lt-note" name="note" rows="2"></textarea></div>
       <p class="req-msg hint"></p><div class="bar"><span class="spacer"></span><button type="button" class="btn" data-cancel>Annulla</button><button type="submit" class="btn primary" data-mode="def">${l.area === "altri" ? "Aggiungi" : "Assegna"}</button></div></form>`,
@@ -1726,8 +1735,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const up = (k) => String(fd.get(k) || "").trim().toUpperCase();
       if (fd.get("modo") === "lista") { const a = S.attesa[pid]; dati = { attesaId: pid, cognome: a.cognome || "", nome: a.nome || "", procedura: a.procedura || "", ingresso: a.ingresso && a.ingresso <= t ? a.ingresso : t }; }
       else dati = { cognome: up("cognome"), nome: up("nome"), procedura: up("procedura"), ingresso: fd.get("ingresso") || t, intervento: fd.get("intervento") || "" };
-      await salvaLetto(lid, { ...dati, uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), dal: t, ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}) });
-      toast(`${pazNome(dati)} → ${l.nome}`);
+      await salvaLetto(lid, { ...dati, uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), dal: t, ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}), ...(l.app ? { appoggio: String(fd.get("appoggio") || "").trim().toUpperCase() } : {}) });
+      toast(`${pazNome(dati)} → ${lettoDi(lid).nome}`);
     }, (form) => { form.addEventListener("change", (e) => { if (e.target.name !== "modo") return; $("#lt-lista", form).hidden = e.target.value !== "lista"; $("#lt-mano", form).hidden = e.target.value !== "mano"; form.dispatchEvent(new Event("input")); }); });
   }
   // Letto occupato: uscita prevista, note, sposta in un altro letto, dimetti
@@ -1740,30 +1749,32 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         ${field("procedura", "Intervento", b.procedura || "", 'autocomplete="off"')}
         <div class="grid2">${campoData("ingresso", "Ingresso in ospedale", b.ingresso || "")}${campoData("intervento", "Data dell'intervento", b.intervento || "")}</div>`}
       ${l.area === "altri" ? field("reparto", "Reparto in cui si trova", b.reparto || "", 'autocomplete="off"') : ""}
+      ${l.app ? field("appoggio", "Reparto che dà l'appoggio", b.appoggio || "", 'autocomplete="off"') : ""}
       ${campoData("uscita", l.area === "ti" ? "Trasferimento previsto" : l.area === "altri" ? "Arrivo previsto in reparto" : "Uscita prevista", b.uscita || "")}
       <div class="field"><label for="lt-note">Note del letto</label><textarea id="lt-note" name="note" rows="2">${esc(b.note || "")}</textarea></div>
       <div class="prog-pan"><strong>Sposta in un altro letto</strong>
         <div class="field"><label for="lt-dest">Letto</label><select id="lt-dest"><option value="">— Scegli —</option>
-          ${["ti", "rep"].map((ar) => `<optgroup label="${ar === "ti" ? "Terapia intensiva" : "Reparto"}">${liberi(ar).map((x) => `<option value="${x.id}">${x.nome}</option>`).join("")}</optgroup>`).join("")}
+          ${["ti", "rep"].map((ar) => `<optgroup label="${ar === "ti" ? "Terapia intensiva" : "Reparto"}">${liberi(ar).map((x) => `<option value="${x.id}">${x.nome}</option>`).join("")}${ar === "rep" && !l.app ? `<option value="__app">Nuovo letto di appoggio</option>` : ""}</optgroup>`).join("")}
           ${l.area === "altri" ? "" : `<option value="__altri">In attesa presso altro reparto</option>`}</select></div>
         <div class="loc-bar"><button type="button" class="btn" id="lt-sposta">Sposta</button></div></div>
       <div class="bar"><button type="button" class="btn danger" id="lt-dimetti">${l.area === "ti" ? "Libera il letto" : l.area === "altri" ? "Togli dall'elenco" : "Dimetti"}</button><span class="spacer"></span><button type="button" class="btn" data-cancel>Chiudi</button><button type="submit" class="btn primary">Salva</button></div></form>`,
     async (fd) => { const up = (k) => String(fd.get(k) || "").trim().toUpperCase();
-      await salvaLetto(lid, { ...b, ...(b.attesaId ? {} : { cognome: up("cognome"), nome: up("nome"), procedura: up("procedura"), ingresso: fd.get("ingresso") || b.ingresso || "", intervento: fd.get("intervento") || "" }), uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}) }); toast("Aggiornato"); },
+      await salvaLetto(lid, { ...b, ...(b.attesaId ? {} : { cognome: up("cognome"), nome: up("nome"), procedura: up("procedura"), ingresso: fd.get("ingresso") || b.ingresso || "", intervento: fd.get("intervento") || "" }), uscita: fd.get("uscita") || "", note: String(fd.get("note") || "").trim().toUpperCase(), ...(l.area === "altri" ? { reparto: String(fd.get("reparto") || "").trim().toUpperCase() } : {}), ...(l.app ? { appoggio: String(fd.get("appoggio") || "").trim().toUpperCase() } : {}) }); toast("Aggiornato"); },
     (form) => {
       $("#lt-sposta", form).addEventListener("click", async () => {
         let dest = $("#lt-dest", form).value; if (!dest) { toast("Scegli il letto di destinazione"); return; }
         if (dest === "__altri") dest = "X" + Date.now().toString(36);
+        if (dest === "__app") dest = nuovoApp();
         const fd = new FormData(form), t = ymd(today0());
-        const { reparto, ...resto } = b;
+        const { reparto, appoggio, ...resto } = b;
         if (!b.attesaId) Object.assign(resto, { cognome: String(fd.get("cognome") || b.cognome).trim().toUpperCase(), nome: String(fd.get("nome") ?? b.nome).trim().toUpperCase(), procedura: String(fd.get("procedura") ?? b.procedura).trim().toUpperCase(), ingresso: fd.get("ingresso") || b.ingresso || "", intervento: fd.get("intervento") || "" });
         await salvaLetto(dest, { ...resto, uscita: (isAltri(dest) ? "altri" : lettoDi(dest).area) === l.area ? fd.get("uscita") || "" : "", note: String(fd.get("note") || "").trim().toUpperCase(), dal: t, ...(isAltri(dest) ? { reparto: "" } : {}) });
-        await salvaLetto(lid, null); closeSheet(); toast(`${pazNome(b)} → ${isAltri(dest) ? "in attesa presso altro reparto" : lettoDi(dest).nome}`);
+        await salvaLetto(lid, null); closeSheet(); toast(`${pazNome(b)} → ${isAltri(dest) ? "in attesa presso altro reparto" : isApp(dest) ? "letto di appoggio" : lettoDi(dest).nome}`);
       });
       const dm = $("#lt-dimetti", form);
       dm.addEventListener("click", async () => {
         if (dm.dataset.armed !== "1") { dm.dataset.armed = "1"; dm.textContent = "Tocca di nuovo per confermare"; return; }
-        await salvaLetto(lid, null); closeSheet(); toast(l.area === "altri" ? "Tolto dall'elenco" : `${l.nome} libero`);
+        await salvaLetto(lid, null); closeSheet(); toast(l.area === "altri" ? "Tolto dall'elenco" : l.app ? "Letto di appoggio liberato" : `${l.nome} libero`);
       });
     });
   }
@@ -3842,7 +3853,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (act === "prog") sheetProgramma(date, slot);
       else if (act === "letto") sheetLetto(b.dataset.letto);
       else if (act === "letto-altri") sheetAssegna("X" + Date.now().toString(36));
-      else if (act === "letto-assegna") { const l = LETTI.find((x) => x.area === b.dataset.area && !x.agg && !occ(x.id)) || LETTI.find((x) => x.agg && !occ(x.id)); if (!l) { toast("Reparto pieno, anche gli aggiuntivi"); return; } sheetAssegna(l.id, b.dataset.paz); }
+      else if (act === "letto-app") sheetAssegna(nuovoApp());
+      else if (act === "letto-assegna") { const l = LETTI.find((x) => x.area === b.dataset.area && !x.agg && !occ(x.id)) || LETTI.find((x) => x.agg && !occ(x.id)); if (!l) { toast("Reparto pieno, anche gli aggiuntivi: aggiungi un letto di appoggio"); sheetAssegna(nuovoApp(), b.dataset.paz); return; } sheetAssegna(l.id, b.dataset.paz); }
       else if (act === "letto-sposta") await portaIn(b.dataset.letto, b.dataset.area);
       else if (act === "letti-durate") { const f = $("#f-durate"); await S.db.doc("config/letti").set({ giorniTI: f.giorniTI.value === "" ? "" : +f.giorniTI.value, giorniReparto: f.giorniReparto.value === "" ? "" : +f.giorniReparto.value }); toast("Durate tipiche salvate"); }
       else if (act === "swap") { await invertiSlot(date); toast("1° e 2° intervento invertiti"); }
