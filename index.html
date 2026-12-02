@@ -1258,7 +1258,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="main">${p?.cchped ? `<div class="row1"><span class="paz">${CCHPED}</span><span class="pill cchped">Cardiochirurgia pediatrica</span></div>` : p ? `
         <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}</div>
         ${pazMeta(p) ? `<div class="meta">${esc(pazMeta(p))}</div>` : ""}
-        <div class="proc">${p.sala ? `<span class="pill sala">Sala ${esc(p.sala)}</span> ` : ""}${esc(p.procedura || "Procedura da definire")}${p.accesso ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
+        <div class="proc">${p.sala ? `<span class="pill sala">Sala ${esc(p.sala)}</span> ` : ""}${esc(p.procedura || "Procedura da definire")}${accVis(p.accesso) ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
         <div class="meta">${chirList(p).some(Boolean) ? chirList(p).map((n, i) => (n ? `${ROMANI[i]} chirurgo: <strong>${esc(n)}</strong>` : "")).filter(Boolean).join(" · ") : "Chirurghi da assegnare"}${p.note ? ` · ${esc(p.note)}` : ""}</div>`
         : `<div class="empty">Slot libero</div>`}
       </div>
@@ -1396,7 +1396,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const tag = act ? "button" : "div";
         return `<${tag} class="mslot${p?.bozza ? " draft" : ""}${sl.lp ? " mslot-lp" : ""}" ${act ? `data-act="${act}" data-date="${d}" data-slot="${sl.k}"` : ""}>
           <span class="mtime">${sl.extra ? sl.tipo + " " + (sl.ora === "A seguire" ? "seg." : sl.ora) : sl.k === "s1" ? "8:00" : "A seg."}</span>
-          <span class="mtxt">${p?.cchped ? `<strong>${CCHPED}</strong>` : p ? `<strong>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</strong><small>${p.sala ? "Sala " + esc(p.sala) + " · " : ""}${esc(p.procedura || "procedura da definire")}${p.accesso ? " · " + esc(p.accesso) : ""}</small>` : `<span class="muted">Libero</span>`}</span>
+          <span class="mtxt">${p?.cchped ? `<strong>${CCHPED}</strong>` : p ? `<strong>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</strong><small>${p.sala ? "Sala " + esc(p.sala) + " · " : ""}${esc(p.procedura || "procedura da definire")}${accVis(p.accesso) ? " · " + esc(p.accesso) : ""}</small>` : `<span class="muted">Libero</span>`}</span>
           ${st && st !== "cchped" ? `<span class="pill st-${st}">${STATI[st]}</span>` : ""}</${tag}>`;
       }), true)}</div></div>`);
     });
@@ -2722,9 +2722,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       ${field("nascita", "Data di nascita", o.nascita, 'type="date" data-req="Data di nascita"')}
       ${field("codice", 'Codice nosologico <span class="opt">(opzionale)</span>', o.codice, 'autocomplete="off" class="mono"')}
     </fieldset>`;
-  const accessoField = (v, req) => `<div class="field"><span class="lab" id="lab-acc">Accesso${req ? "" : ' <span class="opt">(opzionale)</span>'}</span>
+  // "Non applicabile": scelta possibile solo nel programma operatorio; nei riepiloghi e nelle viste non compare nulla
+  const ACCESSO_NA = "Non applicabile";
+  const accVis = (x) => (x && x !== ACCESSO_NA ? x : "");
+  const accessoField = (v, req, conNA = false) => `<div class="field"><span class="lab" id="lab-acc">Accesso${req ? "" : ' <span class="opt">(opzionale)</span>'}</span>
       <div class="seg" role="radiogroup" aria-labelledby="lab-acc" ${req ? 'data-req="Accesso" data-radio="accesso"' : ""}>
-      ${ACCESSI.map((x) => `<label><input type="radio" name="accesso" value="${x}" ${x === v ? "checked" : ""}><span>${x}</span></label>`).join("")}</div></div>`;
+      ${[...ACCESSI, ...(conNA ? [ACCESSO_NA] : [])].map((x) => `<label><input type="radio" name="accesso" value="${x}" ${x === v ? "checked" : ""}><span>${x}</span></label>`).join("")}</div></div>`;
   const readPaz = (fd) => ({ cognome: fd.get("cognome").trim(), nome: fd.get("nome").trim(), nascita: fd.get("nascita"), codice: fd.get("codice").trim(), accesso: fd.get("accesso") || "" });
   const saveBar = (left = "") => `<p class="req-msg hint" aria-live="polite"></p>
       <div class="bar">${left}<span class="spacer"></span><button type="button" class="btn" data-cancel>Annulla</button>
@@ -2771,7 +2774,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <span class="hint">Cognome, nome, data di nascita e medico proponente servono anche per salvare la bozza. Al salvataggio l'app crea la scheda del paziente nella lista d'attesa e archivio.</span>
       </fieldset>
       ${field("procedura", "Procedura", p.procedura, 'data-req="Procedura"')}
-      ${accessoField(p.accesso, true)}
+      ${accessoField(p.accesso, true, true)}
       ${sl.extra ? "" : `<div class="field"><span class="lab" id="lab-sala">Sala operatoria <span class="opt">(facoltativa)</span></span><div class="seg" role="radiogroup" aria-labelledby="lab-sala">
         ${["1", "2", "3"].map((n) => `<label><input type="radio" name="sala" value="${n}" ${p.sala === n ? "checked" : ""}><span>Sala ${n}</span></label>`).join("")}<label><input type="radio" name="sala" value="" ${!p.sala ? "checked" : ""}><span>Non indicata</span></label></div></div>`}
       <fieldset class="chir-box" id="chir-box"><legend>Équipe chirurgica</legend>
@@ -2804,7 +2807,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (manca.length) { $(".req-msg", form).textContent = `Per salvare un paziente non in lista servono: ${manca.join(", ")}.`; throw { code: "silent" }; }
         // Crea la scheda nella lista d'attesa e archivio, già collegata a questo slot
         const ref = S.db.collection("attesa").doc();
-        await ref.set({ cognome: paz.cognome.toUpperCase(), nome: paz.nome.toUpperCase(), nascita: paz.nascita, codice: paz.codice.toUpperCase(), accesso: paz.accesso,
+        await ref.set({ cognome: paz.cognome.toUpperCase(), nome: paz.nome.toUpperCase(), nascita: paz.nascita, codice: paz.codice.toUpperCase(), accesso: accVis(paz.accesso),
           procedura: procedura.toUpperCase(), medico, urgente, note: note.toUpperCase(), chirurgo: chir[0] || "", classe: "", regime: sl.lp ? "SOLV" : "", visita: "", inserito: ymd(today0()),
           stato: "programmato", dataProgrammata: date, slot: k, bozza: true, origine: "inserimento manuale",
           verifica: "SCHEDA CREATA DA INSERIMENTO MANUALE IN PROGRAMMAZIONE: COMPLETARE I DATI", updatedAt: Date.now(), updatedBy: S.uid });
@@ -2998,7 +3001,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const x = S.esecuzione[date]?.[k] || {};
     const st = x.stato || "programmato";
     openSheet(`<form>
-      <h2>${esc(pazNome(p))}</h2><p class="sub">${esc(p.procedura || "")}${p.accesso ? " · " + esc(p.accesso) : ""}</p><p class="sub">${fmtDay(date)} · ${sl.label}</p>
+      <h2>${esc(pazNome(p))}</h2><p class="sub">${esc(p.procedura || "")}${accVis(p.accesso) ? " · " + esc(p.accesso) : ""}</p><p class="sub">${fmtDay(date)} · ${sl.label}</p>
       <div class="field"><span class="lab" id="lab-st">Stato</span><div class="seg" role="radiogroup" aria-labelledby="lab-st">
         ${Object.entries(STATI).map(([v, l]) => `<label><input type="radio" name="stato" value="${v}" ${v === st ? "checked" : ""}><span>${l}</span></label>`).join("")}
       </div></div>
@@ -3571,7 +3574,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         T(pazNome(p) + (p.bozza ? "   [BOZZA]" : ""), 14, "bold");
         if (pazLP(p, sl.lp)) { doc.setFont("helvetica", "bold"); doc.setFontSize(14); const w = doc.getTextWidth(pdfSafe(pazNome(p) + (p.bozza ? "   [BOZZA]" : ""))); doc.setTextColor(...ROSSO_LP); doc.text("LP", Math.min(M + w + 3, W - M - 8), y - (14 * 0.45 + 1.2)); }
         [nascTxt(p), p.codice ? "Codice nosologico: " + p.codice : "",
-         "Procedura: " + (p.procedura || "da definire") + (p.accesso ? "  ·  Accesso: " + p.accesso : ""),
+         "Procedura: " + (p.procedura || "da definire") + (accVis(p.accesso) ? "  ·  Accesso: " + p.accesso : ""),
          ...chirList(p).map((n, i) => (n ? `${ROMANI[i]} chirurgo: ${n}` : "")),
          p.note ? "Note: " + p.note : ""].filter(Boolean).forEach((l) => T(l, 11));
       }
