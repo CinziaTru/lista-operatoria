@@ -82,6 +82,10 @@ html.prev-open, html.prev-open body { overflow: hidden; }
   #prev-root .pv-row .lbl { padding-top: 0; }
   #prev-root .pv-editor { padding: 12px 16px 48px; }
 }
+
+#prev-root .pv-profili { display: grid; gap: 6px; margin-top: 8px; }
+#prev-root .pv-profili .pv-prof { display: block; width: 100%; text-align: left; white-space: normal; height: auto; min-height: 36px; padding: 6px 10px; }
+#prev-root .pv-profili .pv-prof strong { white-space: nowrap; }
 </style>
 <style>
 /* Layout: app mobile a colonna singola, header fisso in alto, barra schede in basso; ogni seduta = blocco giorno con due slot (8:00, 13:00). */
@@ -4148,9 +4152,27 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     return { esami: out, note: auto };
   }
 
+  // Profili del DRG proposti dalle sigle dell'intervento (si controllano prima delle regole generali: una TAVI non è un intervento valvolare in CEC).
+  // cc: true = DRG 110 (con complicanze o comorbilità) o 111 (senza), da scegliere.
+  const REGOLE_PROFILO = [
+    { re: /\bL?VAD\b|ASSISTENZA\s+(VENTRICOLARE|CARDIACA)/, drg: '103 – S', motivo: 'VAD impiantabile' },
+    { re: /\bTAV[IR]\b|VALVOLA\s+AORTICA\s+PERCUTANEA/, drg: '104 – A', motivo: 'TAVI: valvola aortica percutanea' },
+    { re: /\bPPVI\b|VALVOLA\s+POLMONARE\s+PERCUTANEA/, drg: '104 – B', motivo: 'Valvola polmonare percutanea' },
+    { re: /\bTMV[IR]\b|VALVOLA\s+MITRA(LE|LICA)\s+PERCUTANEA/, drg: '104 – C', motivo: 'Valvola mitrale percutanea' },
+    { re: /MITRA\s*-?\s*CLIP|CLIP\s+MITRALICA/, drg: '104 – D', motivo: 'MitraClip: clip mitralica' },
+    { re: /TRI\s*-?\s*CLIP|CLIP\s+TRICUSPIDAL/, drg: '104 – E', motivo: 'TriClip: clip tricuspidale' },
+    { re: /\bIMPELLA\b|POMPA\s+COASSIALE/, drg: '104 – F', motivo: 'Pompa coassiale (Impella)' },
+    { re: /\bTEVAR\b|ENDOPROTESI\s+(DELL'?\s*)?(AORTA\s+)?TORACICA/, cc: 'A', motivo: 'Endoprotesi aorta toracica (TEVAR)' },
+    { re: /(\bEVAR\b|ENDOPROTESI\s+(DELL'?\s*)?(AORTA\s+)?ADDOMINALE).*PROLUNG|PROLUNG.*(\bEVAR\b|ENDOPROTESI\s+(DELL'?\s*)?(AORTA\s+)?ADDOMINALE)/, cc: 'C', motivo: 'Endoprotesi biforcata aorta addominale con prolunghe' },
+    { re: /\bEVAR\b|ENDOPROTESI\s+(DELL'?\s*)?(AORTA\s+)?ADDOMINALE/, cc: 'B', motivo: 'Endoprotesi biforcata aorta addominale (EVAR)' }
+  ];
+
   /** §6: DRG proposto. */
   function drgAuto(interventoText, esami) {
     const coro = esami.some((e) => /CORONAROGRAF/.test(e));
+    const rp = REGOLE_PROFILO.find((x) => x.re.test(interventoText));
+    if (rp && rp.cc) return { drg: '', scelta: ['110 – ' + rp.cc, '111 – ' + rp.cc], motivo: rp.motivo + ': 110 – ' + rp.cc + ' se ci sono complicanze o comorbilità (CC), altrimenti 111 – ' + rp.cc };
+    if (rp) return { drg: rp.drg, motivo: rp.motivo };
     if (isValvolare(interventoText)) {
       return { drg: coro ? '104 – N' : '105', motivo: coro ? 'Intervento valvolare con coronarografia tra gli accertamenti' : 'Intervento valvolare senza coronarografia' };
     }
@@ -4270,7 +4292,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     const add = (livello, campo, testo) => out.push({ livello, campo, testo });
     if (!r.assicurazione) add('err', 'assicurazione', 'Nessuna indicazione nelle note: scegliere SI o NO (chiedere al paziente).');
     else if (r.assicurazione === 'SI' && !r.assicurazione_nome) add('warn', 'assicurazione', 'Compagnia non nota: chiedere al paziente quale assicurazione.');
-    if (!r.drg) add('err', 'drg', r.drg_scelta ? 'DRG 110 o 111 non ancora scelto: ci sono complicanze o comorbilità (CC)? Con CC → 110 – N, senza → 111 – N.' : 'DRG da scegliere. ' + r.drg_motivo + '.');
+    if (!r.drg) add('err', 'drg', r.drg_scelta ? 'DRG 110 o 111 non ancora scelto: ci sono complicanze o comorbilità (CC)? Con CC → ' + r.drg_scelta[0] + ', senza → ' + r.drg_scelta[1] + '.' : 'DRG da scegliere. ' + r.drg_motivo + '.');
     if (!r.data_ric) add('err', 'data_ric', 'Data di ricovero mancante.');
     if (!r.esami.length) add('err', 'esami', 'Nessun accertamento: sceglierli (ematochimici, ECG e RX torace non vanno elencati).');
     for (const n of r.esami_note) add('info', 'esami', n);
@@ -4960,6 +4982,15 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
 
   function row(label, html, cls) { return '<div class="pv-row' + (cls || '') + '"><div class="lbl">' + esc(label) + '</div><div>' + html + '</div></div>'; }
 
+  // Profili del DRG: un tasto per profilo con la spiegazione (solo a schermo, non va nel PDF)
+  function profiliHtml(di) {
+    const tasti = di.profili.map((pr) => {
+      const v = di.code + ' – ' + pr, sel = pr === di.prof;
+      return '<button type="button" class="btn small pv-prof' + (sel ? ' primary' : '') + '" data-drg="' + esc(v) + '"' + (sel ? ' aria-pressed="true"' : '') + '><strong>' + esc(v) + '</strong> · ' + esc((C.PROFILI[di.code] || {})[pr] || 'profilo ' + pr) + '</button>';
+    }).join('');
+    const testa = di.al ? 'Profilo scelto. Per cambiarlo tocca un altro profilo:' : '<strong class="pv-red">Questo DRG ha più profili: scegli quello giusto.</strong> Dipende dalla procedura o dal dispositivo usato:';
+    return '<div class="pv-profili"><div>' + testa + '</div>' + tasti + '</div>';
+  }
   function editorHtml() {
     const p = S.patients.find((x) => x.key === S.sel);
     if (!p) return '<p class="muted pv-pad">Scegli un paziente dall\'elenco.</p>';
@@ -4997,7 +5028,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
           (r.drg_scelta ? r.drg_scelta.map((d) => '<button type="button" class="btn small" data-drg="' + esc(d) + '">' + esc(d) + (d.startsWith('110') ? ' (con CC)' : ' (senza CC)') + '</button>').join('') : '') + reset('drg') + '</div>' +
         '<div class="hint">Proposta: ' + esc(r.drg_motivo) + '.</div>' +
         (di ? '<div class="pv-drginfo"><strong>DRG ' + esc(di.code) + (di.prof ? ' – ' + esc(di.prof) : '') + '</strong>: ' + esc(di.des || 'non presente in drg.xlsx') + (di.profDes ? ' — profilo ' + esc(di.prof) + ': ' + esc(di.profDes) : '') +
-          (!di.al && di.profili.length ? '<br><strong class="pv-red">Questo DRG ha i profili ' + esc(di.profili.join(', ')) + ': indicarne uno (es. ' + esc(di.code + ' – ' + di.profili[0]) + ').</strong>' : '') +
+          (di.profili.length ? profiliHtml(di) : '') +
           '<br><span class="muted">Il DRG del preventivo deve coincidere con quello assegnato in SDO, salvo motivazioni documentabili.</span></div>' : '') + msgs('drg'), cls('drg')) +
       row('Data ricovero', '<input type="text" id="pv-dataric" value="' + esc(r.data_ric) + '" style="max-width:280px">' + reset('data_ric') + msgs('data_ric'), cls('data_ric')) +
       row('Notti · camera', '<div class="val muted">8 · ☒ REPARTO SPECIALISTICO</div>') +
