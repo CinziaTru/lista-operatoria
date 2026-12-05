@@ -401,9 +401,8 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .letto .nota { background: var(--warn-bg); color: var(--warn-fg); border-radius: 6px; padding: 1px 6px; align-self: flex-start; }
 .prop-letti { display: grid; gap: 8px; }
 .prop-letti li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-.num-letti { display: grid; gap: 6px; margin-top: 8px; }
-.num-letti h4 { margin: 8px 0 0; font-size: var(--fs-sm); }
-.num-letto { display: grid; grid-template-columns: 1fr 72px 64px; gap: 8px; align-items: center; }
+.num-letto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.num-letto input { width: 80px; } .num-letto select { width: 64px; }
 .num-letto input, .num-letto select { min-height: 40px; border-radius: 8px; border: 1px solid var(--line); padding: 0 8px; background: var(--surface); color: inherit; font: inherit; }
 .prop-letti li.prop-urg { background: var(--warn-bg); border-radius: 10px; padding: 8px 10px; }
 .prev-tab td.prev-full { color: var(--warn-fg); font-weight: 700; }
@@ -1716,7 +1715,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <section class="day"><div class="day-head"><h3>Terapia intensiva</h3></div><div class="letti">${LETTI.filter((l) => l.area === "ti").map(lettoCard).join("")}</div></section>
       <section class="day"><div class="day-head"><h3>In attesa presso altri reparti</h3><button type="button" class="btn small" data-act="letto-altri">+ Aggiungi paziente</button></div>
         ${altri.length ? `<div class="letti">${altri.map((id) => lettoCard(lettoDi(id))).join("")}</div>` : `<p class="muted" style="margin:0">Nessun paziente in attesa in altri reparti.</p>`}</section>
-      ${S.role === "admin" ? numeriLettiHtml() : ""}
       <div class="card"><h3>Previsione prossimi 7 giorni</h3>
         <div style="overflow-x:auto"><table class="imp-tab prev-tab"><thead><tr><th>Giorno</th><th>Reparto (su 8)</th><th>TI (su 6)</th></tr></thead><tbody>
         ${prev.map((r) => `<tr><td>${breveData(r.d)}</td>${cella(r.rep, 8, 1)}${cella(r.ti, 6)}</tr>`).join("")}</tbody></table></div>
@@ -1725,30 +1723,29 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           <label class="check" style="font-weight:400">Giorni tipici in reparto dopo la TI <input type="number" min="0" max="60" name="giorniReparto" value="${durateLetti().gRep}" style="width:70px;min-height:36px;border-radius:8px;border:1px solid var(--line);padding:0 8px"></label>
           <button type="button" class="btn small" data-act="letti-durate">Salva</button></form></div>`;
   }
-  // Numeri veri dei letti, da impostare una volta (reparto: numero + A/B; TI: solo numero)
-  function numeriLettiHtml() {
-    const nomi = S.cfgLetti?.nomi || {};
-    const riga = (l) => { const n = nomi[l.id] || {};
-      return `<div class="num-letto"><span>${l.base}</span><input name="n_${l.id}" inputmode="numeric" value="${esc(n.n || "")}" aria-label="Numero ${l.base}" placeholder="n.">${l.area === "ti" ? "" :
-        `<select name="l_${l.id}" aria-label="Lettera ${l.base}"><option value="">–</option>${["A", "B"].map((x) => `<option ${n.l === x ? "selected" : ""}>${x}</option>`).join("")}</select>`}</div>`; };
-    return `<details class="card"><summary><strong>Numeri dei letti</strong> <span class="muted">· come in reparto</span></summary>
-      <form id="f-nomi" class="num-letti"><p class="hint" style="margin:0">Reparto: numero e lettera (A o B). Terapia intensiva: solo il numero. Lascia vuoto per usare il nome di partenza.</p>
-        <h4>Reparto e aggiuntivi</h4>${LETTI.filter((l) => l.area === "rep").map(riga).join("")}
-        <h4>Terapia intensiva</h4>${LETTI.filter((l) => l.area === "ti").map(riga).join("")}
-        <div class="loc-bar"><button type="button" class="btn small primary" data-act="letti-nomi">Salva i numeri</button></div></form></details>`;
-  }
-  async function salvaNumeriLetti() {
-    const f = $("#f-nomi"), nomi = {}, visti = {};
-    for (const l of LETTI) {
-      const n = String(f["n_" + l.id].value || "").trim().replace(/\s+/g, ""), let_ = l.area === "ti" ? "" : f["l_" + l.id].value;
-      if (!n) { if (l.area === "ti") { const b0 = l.base.replace(/\D/g, ""); if (visti["ti" + b0]) { toast(`${visti["ti" + b0]} ha lo stesso numero di ${l.base}: dai un numero anche a ${l.base}`); return; } visti["ti" + b0] = l.base; } continue; }
-      if (!/^\d{1,3}$/.test(n)) { toast(`${l.base}: il numero deve avere solo cifre`); return; }
-      if (l.area !== "ti" && !let_) { toast(`${l.base}: scegli la lettera A o B`); return; }
-      const chiave = l.area + n + let_; if (visti[chiave]) { toast(`Lo stesso numero è usato da ${visti[chiave]} e ${l.base}`); return; }
-      if (l.area === "ti" && LETTI.some((x) => x.area === "ti" && x !== l && !String(f["n_" + x.id].value || "").trim() && x.base === "TI " + n)) { toast(`${l.base} ha lo stesso numero di TI ${n}: dai un numero anche a TI ${n}`); return; }
-      visti[chiave] = l.base; nomi[l.id] = l.area === "ti" ? { n } : { n, l: let_ };
-    }
-    await S.db.doc("config/letti").set({ ...(S.cfgLetti || {}), nomi }); toast("Numeri dei letti salvati");
+  // Numero vero del letto, modificabile dalla scheda del letto (reparto: numero + A/B; TI: solo numero)
+  const numeroLettoHtml = (l) => {
+    if (S.role !== "admin" || l.app || l.area === "altri" || l.wti) return "";
+    const n = S.cfgLetti?.nomi?.[l.id] || {};
+    return `<div class="prog-pan num-pan"><strong>Numero del letto</strong> <span class="muted">${l.area === "ti" ? "solo il numero" : "numero e lettera"}, come in reparto</span>
+      <div class="num-letto"><input id="nl-n" inputmode="numeric" value="${esc(n.n || "")}" aria-label="Numero del letto" placeholder="n.">${l.area === "ti" ? "" :
+        `<select id="nl-l" aria-label="Lettera del letto"><option value="">–</option>${["A", "B"].map((x) => `<option ${n.l === x ? "selected" : ""}>${x}</option>`).join("")}</select>`}
+        <button type="button" class="btn small" id="nl-salva">Salva numero</button></div></div>`;
+  };
+  const numeroEffettivo = (x) => { const c = S.cfgLetti?.nomi?.[x.id]; return c?.n ? { n: c.n, l: c.l || "" } : { n: x.area === "ti" ? x.base.replace(/\D/g, "") : "", l: "" }; };
+  async function salvaNumeroLetto(l, form) {
+    const n = String($("#nl-n", form).value || "").replace(/\s+/g, ""), let_ = l.area === "ti" ? "" : $("#nl-l", form).value;
+    if (n && !/^\d{1,3}$/.test(n)) { toast("Il numero deve avere solo cifre"); return; }
+    if (n && l.area !== "ti" && !let_) { toast("Scegli la lettera A o B"); return; }
+    const mio = n ? { n, l: let_ } : numeroEffettivo({ ...l, id: "" }), cfg = S.cfgLetti?.nomi || {};
+    const stesso = (x) => { const e = numeroEffettivo(x); return x.id !== l.id && x.area === l.area && mio.n && e.n === mio.n && e.l === mio.l; };
+    // bloccato solo se il numero è già stato dato a un altro letto; se coincide col nome di partenza di un letto non numerato si salva e si avvisa (così due letti possono scambiarsi il numero)
+    const assegnato = LETTI.find((x) => stesso(x) && cfg[x.id]?.n), base = LETTI.find((x) => stesso(x) && !cfg[x.id]?.n);
+    if (assegnato) { toast(`Questo numero è già di «${assegnato.nome}»: cambia prima quello`); return; }
+    const nomi = { ...cfg };
+    if (n) nomi[l.id] = l.area === "ti" ? { n } : { n, l: let_ }; else delete nomi[l.id];
+    await S.db.doc("config/letti").set({ ...(S.cfgLetti || {}), nomi }); closeSheet();
+    toast(base ? `Numero salvato. Ora ci sono due «${base.nome}»: apri l'altro e dagli il suo numero` : `Numero salvato: ${nomeLetto(l)}`);
   }
   // Durate tipiche della degenza (indicate dal reparto): 1 giorno in TI dopo l'intervento, poi 4 in reparto; modificabili nella sezione Letti
   const DURATE_LETTI = { giorniTI: 1, giorniReparto: 4 };
@@ -1763,6 +1760,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       .sort((x, y) => (x[1].ingresso || "9999").localeCompare(y[1].ingresso || "9999") || pazNome(x[1]).localeCompare(pazNome(y[1])));
     const daLista = !!attesaPre || candidati.length > 0;
     openSheet(`<form><h2>${esc(tx.titolo)}</h2><p class="sub">${tx.sub}</p>
+      ${numeroLettoHtml(l)}
       <div class="field"><span class="lab" id="lab-modo">Paziente</span><div class="seg" role="radiogroup" aria-labelledby="lab-modo">
         <label><input type="radio" name="modo" value="lista" ${daLista ? "checked" : ""}><span>Dalla lista d'attesa</span></label>
         <label><input type="radio" name="modo" value="mano" ${daLista ? "" : "checked"}><span>Compila a mano</span></label></div></div>
@@ -1782,7 +1780,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         : { ...datiPazMano(fd, {}), ingresso: fd.get("ingresso") || t };
       await salvaLetto(lid, { ...dati, ...datiLetto(fd, l), dal: t });
       toast(`${pazNome(dati)} → ${lettoDi(lid).nome}`);
-    }, (form) => { form.addEventListener("change", (e) => { if (e.target.name !== "modo") return; $("#lt-lista", form).hidden = e.target.value !== "lista"; $("#lt-mano", form).hidden = e.target.value !== "mano"; form.dispatchEvent(new Event("input")); }); });
+    }, (form) => { $("#nl-salva", form)?.addEventListener("click", () => salvaNumeroLetto(l, form)); form.addEventListener("change", (e) => { if (e.target.name !== "modo") return; $("#lt-lista", form).hidden = e.target.value !== "lista"; $("#lt-mano", form).hidden = e.target.value !== "mano"; form.dispatchEvent(new Event("input")); }); });
   }
   // Campi del paziente scritto a mano (non in lista d'attesa)
   const campiPazMano = (b, nuovo) => `<div class="grid2">${field("cognome", "Cognome", b.cognome || "", 'autocomplete="off" data-req="Cognome"')}${field("nome", "Nome", b.nome || "", 'autocomplete="off"')}</div>
@@ -1801,6 +1799,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (!b) return sheetAssegna(lid);
     const liberi = (area) => LETTI.filter((x) => !occ(x.id) && x.area === area);
     openSheet(`<form><h2>${esc(l.nome)} · ${esc(pazNome(b))}</h2><p class="sub">${esc(b.procedura || "")}${b.ingresso ? " · ingresso " + esc(fmtNum(b.ingresso)) : ""}${giornataPO(b) ? " · " + esc(giornataPO(b)) : ""}</p>
+      ${numeroLettoHtml(l)}
       ${b.attesaId ? "" : campiPazMano(b, false)}
       ${campiLetto(l, b, false)}
       <div class="prog-pan"><strong>Sposta in un altro letto</strong>
@@ -1811,6 +1810,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="bar"><button type="button" class="btn danger" id="lt-dimetti">${tx.libera}</button><span class="spacer"></span><button type="button" class="btn" data-cancel>Chiudi</button><button type="submit" class="btn primary">Salva</button></div></form>`,
     async (fd) => { await salvaLetto(lid, { ...b, ...(b.attesaId ? {} : datiPazMano(fd, b)), ...datiLetto(fd, l) }); toast("Aggiornato"); },
     (form) => {
+      $("#nl-salva", form)?.addEventListener("click", () => salvaNumeroLetto(l, form));
       $("#lt-sposta", form).addEventListener("click", async () => {
         let dest = $("#lt-dest", form).value; if (!dest) { toast("Scegli il letto di destinazione"); return; }
         if (dest === "__altri") dest = "X" + Date.now().toString(36);
@@ -3924,7 +3924,6 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "letto-assegna") { const l = LETTI.find((x) => x.area === b.dataset.area && !x.agg && !occ(x.id)) || LETTI.find((x) => x.agg && !occ(x.id)); if (!l) { toast("Reparto pieno, anche gli aggiuntivi: aggiungi un letto di appoggio"); sheetAssegna(nuovoApp(), b.dataset.paz); return; } sheetAssegna(l.id, b.dataset.paz); }
       else if (act === "letto-sposta") await portaIn(b.dataset.letto, b.dataset.area);
       else if (act === "wti-togli") { if (b.dataset.ok) { await salvaLetto(b.dataset.letto, null); toast("Tolto dall'elenco"); } else { b.dataset.ok = "1"; b.textContent = "Tocca ancora per togliere"; } }
-      else if (act === "letti-nomi") await salvaNumeriLetti();
       else if (act === "letti-durate") { const f = $("#f-durate"); await S.db.doc("config/letti").set({ ...(S.cfgLetti || {}), giorniTI: f.giorniTI.value === "" ? "" : +f.giorniTI.value, giorniReparto: f.giorniReparto.value === "" ? "" : +f.giorniReparto.value }); toast("Durate tipiche salvate"); }
       else if (act === "swap") { await invertiSlot(date); toast("1° e 2° intervento invertiti"); }
       else if (act === "cchped") { await saveSlot(date, slot, { cchped: true }); toast(`Slot riservato a ${CCHPED}`); }
