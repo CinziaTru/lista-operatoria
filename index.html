@@ -398,6 +398,7 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .letto .nota { background: var(--warn-bg); color: var(--warn-fg); border-radius: 6px; padding: 1px 6px; align-self: flex-start; }
 .prop-letti { display: grid; gap: 8px; }
 .prop-letti li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.prop-letti li.prop-urg { background: var(--warn-bg); border-radius: 10px; padding: 8px 10px; }
 .prev-tab td.prev-full { color: var(--warn-fg); font-weight: 700; }
 .prev-tab td.prev-over { color: var(--bad-fg); font-weight: 700; background: var(--bad-bg); }
 .tabs button { font-size: .75rem; }
@@ -1622,10 +1623,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Letti di appoggio in altri reparti: contano come reparto, esistono solo finché c'è un paziente (documenti letti/P…)
   const isApp = (id) => String(id || "").startsWith("P");
   const nomeApp = (id) => { const r = S.letti?.[id]?.appoggio; return "Appoggio" + (r ? " · " + r : ""); };
-  const lettoDi = (id) => LETTI.find((l) => l.id === id) || (isAltri(id) ? { id, area: "altri", nome: S.letti?.[id]?.reparto || "Altro reparto" } : isApp(id) ? { id, area: "rep", app: true, nome: nomeApp(id) } : undefined);
+  const lettoDi = (id) => LETTI.find((l) => l.id === id) || (isAltri(id) ? { id, area: "altri", nome: S.letti?.[id]?.reparto || "Altro reparto" } : isApp(id) ? { id, area: "rep", app: true, nome: nomeApp(id) } : isWTI(id) ? { id, area: "ti", wti: true, nome: "In attesa di letto in TI" } : undefined);
   const appIds = () => Object.keys(S.letti || {}).filter(isApp).sort((a, b) => String(S.letti[a].dal || "").localeCompare(String(S.letti[b].dal || "")) || a.localeCompare(b));
-  const tuttiLetti = () => [...LETTI, ...appIds().map(lettoDi)];
+  const tuttiLetti = () => [...LETTI, ...appIds().map(lettoDi), ...wtiIds().map(lettoDi)];
   const nuovoApp = () => "P" + Date.now().toString(36);
+  // Operati in attesa di un letto di TI (TI piena alla fine dell'intervento): documenti letti/W…
+  const isWTI = (id) => String(id || "").startsWith("W");
+  const wtiIds = () => Object.keys(S.letti || {}).filter(isWTI).sort((a, b) => String(S.letti[a].intervento || "").localeCompare(String(S.letti[b].intervento || "")) || a.localeCompare(b));
   const altriIds = () => Object.keys(S.letti || {}).filter(isAltri).sort((a, b) => String(S.letti[a].dal || "").localeCompare(String(S.letti[b].dal || "")) || a.localeCompare(b));
   const occ = (id) => S.letti?.[id] || null;
   const dataInterv = (b) => (b?.attesaId && (S.attesa[b.attesaId]?.dataProgrammata || S.attesa[b.attesaId]?.dataEsecuzione)) || b?.intervento || "";
@@ -1648,6 +1652,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Proposte: ingressi del giorno (o passati) senza letto; operati oggi che sono ancora in un letto di reparto
   function proposteLetti() {
     const t = ymd(today0()), out = [];
+    wtiIds().forEach((id) => { const b = occ(id);
+      out.push(`<li class="prop-urg"><strong>${esc(pazNome(b))}</strong> · operato ${b.intervento ? breveData(b.intervento) : ""} · <span class="pill flag">In attesa di letto in TI</span> <button type="button" class="btn small primary" data-act="letto-sposta" data-letto="${id}" data-area="ti">Assegna letto di TI</button><button type="button" class="btn small ghost" data-act="wti-togli" data-letto="${id}">Togli</button></li>`); });
     Object.entries(S.attesa).filter(([id, a]) => a.ingresso && a.ingresso <= t && a.stato !== "eseguito" && !inLetto(id) && !(a.ingresso < t && a.dataProgrammata && a.dataProgrammata < t))
       .sort((x, y) => x[1].ingresso.localeCompare(y[1].ingresso))
       .forEach(([id, a]) => out.push(`<li><strong>${esc(pazNome(a))}</strong> · ingresso ${breveData(a.ingresso)}${a.dataProgrammata ? ` · intervento ${breveData(a.dataProgrammata)}` : ""} <button type="button" class="btn small" data-act="letto-assegna" data-paz="${esc(id)}" data-area="rep">Assegna letto di reparto</button></li>`));
@@ -1682,7 +1688,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const prop = proposteLetti(), prev = previsioneLetti(), cfg = S.cfgLetti || {};
     const cella = (n, tot, extra = 0) => `<td class="${n > tot ? "prev-over" : n === tot ? "prev-full" : ""}">${n} / ${tot}${n > tot ? ` <small>(+${n - tot}${extra ? " extra" : ""})</small>` : ""}</td>`;
     const altri = altriIds(), app = appIds();
-    return `<div class="sec-head"><h2>Letti</h2><span class="muted">Reparto ${nRep + app.length}/8${app.length ? ` (${app.length} in appoggio)` : ""}${nAgg ? ` · aggiuntivi ${nAgg}/2` : ""} · TI ${nTI}/6${altri.length ? ` · in altri reparti ${altri.length}` : ""}</span></div>
+    return `<div class="sec-head"><h2>Letti</h2><span class="muted">Reparto ${nRep + app.length}/8${app.length ? ` (${app.length} in appoggio)` : ""}${nAgg ? ` · aggiuntivi ${nAgg}/2` : ""} · TI ${nTI}/6${wtiIds().length ? ` · in attesa di TI ${wtiIds().length}` : ""}${altri.length ? ` · in altri reparti ${altri.length}` : ""}</span></div>
       ${prop.length ? `<div class="card"><h3>Da sistemare</h3><ul class="prop-letti">${prop.join("")}</ul></div>` : ""}
       <section class="day"><div class="day-head"><h3>Reparto</h3></div><div class="letti">${LETTI.filter((l) => l.area === "rep" && !l.agg).map(lettoCard).join("")}</div>
         <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti aggiuntivi</h3>${nAgg ? `<span class="pill flag">In uso: ${nAgg}</span>` : ""}</div><div class="letti">${LETTI.filter((l) => l.agg).map(lettoCard).join("")}</div>
@@ -1777,6 +1783,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         await salvaLetto(lid, null); closeSheet(); toast(l.area === "altri" ? "Tolto dall'elenco" : l.app ? "Letto di appoggio liberato" : `${l.nome} libero`);
       });
     });
+  }
+  // Intervento terminato: il paziente va nel primo letto di TI libero (il letto che aveva si libera); con la TI piena resta "in attesa di letto in TI"
+  async function inTIdopoIntervento(date, p) {
+    if (!p || p.cchped) return;
+    const t = ymd(today0());
+    const prima = p.attesaId ? Object.keys(S.letti || {}).find((id) => S.letti[id]?.attesaId === p.attesaId)
+      : Object.keys(S.letti || {}).find((id) => !S.letti[id]?.attesaId && S.letti[id]?.cognome === String(p.cognome || "").toUpperCase() && (S.letti[id]?.nome || "") === String(p.nome || "").toUpperCase());
+    if (prima && (lettoDi(prima)?.area === "ti")) return; // già in TI o già in attesa di TI
+    const a = p.attesaId ? S.attesa[p.attesaId] : null, b = prima ? occ(prima) : null;
+    const { reparto, appoggio, uscita, ...resto } = b || {};
+    const dati = { ...(b ? resto : { ...(p.attesaId ? { attesaId: p.attesaId } : {}), cognome: String(a?.cognome || p.cognome || "").toUpperCase(), nome: String(a?.nome || p.nome || "").toUpperCase(), procedura: String(a?.procedura || p.procedura || "").toUpperCase(), ingresso: a?.ingresso && a.ingresso <= date ? a.ingresso : date }),
+      intervento: date, uscita: "", dal: t };
+    const dest = LETTI.find((x) => x.area === "ti" && !occ(x.id));
+    const id = dest ? dest.id : "W" + Date.now().toString(36);
+    await salvaLetto(id, dati); if (prima) await salvaLetto(prima, null);
+    toast(dest ? `${pazNome(dati)} → ${dest.nome}` : `TI piena: ${pazNome(dati)} in attesa di letto in TI (sezione Letti)`);
   }
   // "Porta in TI" dalle proposte: primo letto di TI libero (si può cambiare poi con Sposta)
   async function portaIn(lid, area) {
@@ -3048,6 +3070,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       cur.updatedAt = Date.now(); cur.updatedBy = S.uid;
       await S.db.doc("esecuzione/" + date).set(cur);
       toast(bozza ? "Bozza salvata" : "Stato confermato");
+      if (!bozza && cur[k].stato === "concluso" && (x.stato !== "concluso" || x.bozza)) await inTIdopoIntervento(date, p);
     });
   }
 
@@ -3856,6 +3879,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "letto-app") sheetAssegna(nuovoApp());
       else if (act === "letto-assegna") { const l = LETTI.find((x) => x.area === b.dataset.area && !x.agg && !occ(x.id)) || LETTI.find((x) => x.agg && !occ(x.id)); if (!l) { toast("Reparto pieno, anche gli aggiuntivi: aggiungi un letto di appoggio"); sheetAssegna(nuovoApp(), b.dataset.paz); return; } sheetAssegna(l.id, b.dataset.paz); }
       else if (act === "letto-sposta") await portaIn(b.dataset.letto, b.dataset.area);
+      else if (act === "wti-togli") { if (b.dataset.ok) { await salvaLetto(b.dataset.letto, null); toast("Tolto dall'elenco"); } else { b.dataset.ok = "1"; b.textContent = "Tocca ancora per togliere"; } }
       else if (act === "letti-durate") { const f = $("#f-durate"); await S.db.doc("config/letti").set({ giorniTI: f.giorniTI.value === "" ? "" : +f.giorniTI.value, giorniReparto: f.giorniReparto.value === "" ? "" : +f.giorniReparto.value }); toast("Durate tipiche salvate"); }
       else if (act === "swap") { await invertiSlot(date); toast("1° e 2° intervento invertiti"); }
       else if (act === "cchped") { await saveSlot(date, slot, { cchped: true }); toast(`Slot riservato a ${CCHPED}`); }
