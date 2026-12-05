@@ -391,6 +391,7 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .coppia.piccola .swap-btn { width: 30px; height: 30px; font-size: 1rem; right: -6px; }
 .swap-btn:active { background: var(--accent-soft); }
 .letti { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.letti.coppie { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 720px; }
 .letto { text-align: left; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 10px; min-height: 96px; display: flex; flex-direction: column; gap: 2px; font: inherit; color: inherit; cursor: pointer; box-shadow: var(--shadow); font-size: var(--fs-sm); }
 .letto b { font-family: var(--f-display); font-size: var(--fs-base); }
 .letto .paz { font-weight: 700; font-size: var(--fs-base); }
@@ -1659,6 +1660,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const inLetto = (attesaId) => { const k = Object.keys(S.letti || {}).find((id) => S.letti[id]?.attesaId === attesaId); return k ? lettoDi(k) : undefined; };
   const breveData = (d) => fmtDay(d, { weekday: "short", day: "numeric", month: "short" });
 
+  // Ordine dei letti: per numero vero; in reparto i letti con lo stesso numero stanno sulla stessa riga, A a sinistra e B a destra
+  const numCfg = (l) => S.cfgLetti?.nomi?.[l.id] || {};
+  const perNumero = (lista) => [...lista].sort((a, b) => { const x = numCfg(a), y = numCfg(b);
+    return (x.n ? 0 : 1) - (y.n ? 0 : 1) || (+x.n || 0) - (+y.n || 0) || String(x.l || "").localeCompare(String(y.l || "")) || lista.indexOf(a) - lista.indexOf(b); });
+  function lettiInCoppie(lista) {
+    const celle = [], vuota = `<div class="letto-posto" aria-hidden="true"></div>`;
+    const numerati = lista.filter((l) => numCfg(l).n), altri = lista.filter((l) => !numCfg(l).n);
+    [...new Set(perNumero(numerati).map((l) => numCfg(l).n))].forEach((n) => {
+      const a = numerati.find((l) => numCfg(l).n === n && numCfg(l).l === "A"), b = numerati.find((l) => numCfg(l).n === n && numCfg(l).l === "B");
+      celle.push(a ? lettoCard(a) : vuota, b ? lettoCard(b) : vuota);
+    });
+    return celle.join("") + altri.map(lettoCard).join("");
+  }
   function lettoCard(l) {
     const b = occ(l.id);
     if (!b) return `<button type="button" class="letto libero${l.agg ? " agg" : ""}" data-act="letto" data-letto="${l.id}"><b>${esc(l.nome)}</b><span class="muted">Libero</span></button>`;
@@ -1708,11 +1722,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const altri = altriIds(), app = appIds();
     return `<div class="sec-head"><h2>Letti</h2><span class="muted">Reparto ${nRep + app.length}/8${app.length ? ` (${app.length} in appoggio)` : ""}${nAgg ? ` · aggiuntivi ${nAgg}/2` : ""} · TI ${nTI}/6${wtiIds().length ? ` · in attesa di TI ${wtiIds().length}` : ""}${altri.length ? ` · in altri reparti ${altri.length}` : ""}</span></div>
       ${prop.length ? `<div class="card"><h3>Da sistemare</h3><ul class="prop-letti">${prop.join("")}</ul></div>` : ""}
-      <section class="day"><div class="day-head"><h3>Reparto</h3></div><div class="letti">${LETTI.filter((l) => l.area === "rep" && !l.agg).map(lettoCard).join("")}</div>
-        <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti aggiuntivi</h3>${nAgg ? `<span class="pill flag">In uso: ${nAgg}</span>` : ""}</div><div class="letti">${LETTI.filter((l) => l.agg).map(lettoCard).join("")}</div>
+      <section class="day"><div class="day-head"><h3>Reparto</h3></div><div class="letti coppie">${lettiInCoppie(LETTI.filter((l) => l.area === "rep" && !l.agg))}</div>
+        <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti aggiuntivi</h3>${nAgg ? `<span class="pill flag">In uso: ${nAgg}</span>` : ""}</div><div class="letti coppie">${lettiInCoppie(LETTI.filter((l) => l.agg))}</div>
         <div class="day-head"><h3 style="font-size:var(--fs-base)">Letti di appoggio</h3><button type="button" class="btn small" data-act="letto-app">+ Aggiungi letto di appoggio</button></div>
         ${app.length ? `<div class="letti">${app.map((id) => lettoCard(lettoDi(id))).join("")}</div>` : `<p class="muted" style="margin:0">Nessun letto di appoggio in uso.</p>`}</section>
-      <section class="day"><div class="day-head"><h3>Terapia intensiva</h3></div><div class="letti">${LETTI.filter((l) => l.area === "ti").map(lettoCard).join("")}</div></section>
+      <section class="day"><div class="day-head"><h3>Terapia intensiva</h3></div><div class="letti">${perNumero(LETTI.filter((l) => l.area === "ti")).map(lettoCard).join("")}</div></section>
       <section class="day"><div class="day-head"><h3>In attesa presso altri reparti</h3><button type="button" class="btn small" data-act="letto-altri">+ Aggiungi paziente</button></div>
         ${altri.length ? `<div class="letti">${altri.map((id) => lettoCard(lettoDi(id))).join("")}</div>` : `<p class="muted" style="margin:0">Nessun paziente in attesa in altri reparti.</p>`}</section>
       <div class="card"><h3>Previsione prossimi 7 giorni</h3>
