@@ -407,6 +407,9 @@ html, body, button, a, label, input, select, textarea { touch-action: manipulati
 .num-letto input, .num-letto select { min-height: 40px; border-radius: 8px; border: 1px solid var(--line); padding: 0 8px; background: var(--surface); color: inherit; font: inherit; }
 .prop-letti li.prop-urg { background: var(--warn-bg); border-radius: 10px; padding: 8px 10px; }
 .prev-tab td.prev-full { color: var(--warn-fg); font-weight: 700; }
+.sto-tab td { white-space: nowrap; }
+.sto-tab th { white-space: normal; vertical-align: bottom; }
+.sto-tab tr.sto-tot td { font-weight: 700; border-top: 2px solid var(--line); }
 .prev-tab td.prev-over { color: var(--bad-fg); font-weight: 700; background: var(--bad-bg); }
 .tabs button { font-size: .75rem; }
 .pill.sala { background: var(--ink); color: var(--bg); }
@@ -1735,7 +1738,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <p class="hint" style="margin:0">Il reparto comprende letti aggiuntivi e di appoggio. Calcolata da letti occupati, ingressi programmati (data di ingresso nella scheda), date degli interventi e uscite previste. ${gTIgRep(cfg)}</p>
         <form class="loc-bar" id="f-durate"><label class="check" style="font-weight:400">Giorni tipici in TI dopo l'intervento <input type="number" min="0" max="60" name="giorniTI" value="${durateLetti().gTI}" style="width:70px;min-height:36px;border-radius:8px;border:1px solid var(--line);padding:0 8px"></label>
           <label class="check" style="font-weight:400">Giorni tipici in reparto dopo la TI <input type="number" min="0" max="60" name="giorniReparto" value="${durateLetti().gRep}" style="width:70px;min-height:36px;border-radius:8px;border:1px solid var(--line);padding:0 8px"></label>
-          <button type="button" class="btn small" data-act="letti-durate">Salva</button></form></div>`;
+          <button type="button" class="btn small" data-act="letti-durate">Salva</button></form></div>
+      ${storicoHtml()}`;
   }
   // Numero vero del letto, modificabile dalla scheda del letto (reparto: numero + A/B; TI: solo numero)
   const numeroLettoHtml = (l) => {
@@ -1766,7 +1770,97 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const durateLetti = () => { const c = S.cfgLetti || {}, v = (x, d) => (x === "" || x == null ? d : +x); return { gTI: v(c.giorniTI, DURATE_LETTI.giorniTI), gRep: v(c.giorniReparto, DURATE_LETTI.giorniReparto) }; };
   const gTIgRep = () => "Per chi non ha un'uscita prevista usa le durate tipiche indicate qui sotto.";
 
-  async function salvaLetto(id, dati) { if (dati) await S.db.doc("letti/" + id).set({ ...dati, updatedAt: Date.now(), updatedBy: S.uid }); else await S.db.doc("letti/" + id).delete(); }
+  // Ogni paziente in un letto ha un codice di ricovero (ric) che lo segue negli spostamenti; serve allo storico
+  async function salvaLetto(id, dati) {
+    if (dati && !dati.ric) { const prima = S.letti?.[id], aperto = Object.values(S.storico || {}).find((r) => !r.al && r.paz === pazKey(dati));
+      dati = { ...dati, ric: prima ? ricDi(prima) : aperto ? aperto.ric : Date.now().toString(36) + Math.random().toString(36).slice(2, 5) }; }
+    if (dati) await S.db.doc("letti/" + id).set({ ...dati, updatedAt: Date.now(), updatedBy: S.uid }); else await S.db.doc("letti/" + id).delete();
+    await allineaStorico();
+  }
+
+  // ---------- storico dei letti ----------
+  // Un documento storico/… per ogni permanenza di un paziente in un posto letto (reparto, aggiuntivi, appoggio, TI): dal, al ("" = ancora lì).
+  // Si aggiorna confrontando i letti occupati con le permanenze aperte, quindi funziona anche dopo una sincronizzazione.
+  const STORICO_DAL = "2027-01-01"; // consultazione ed Excel a partire da questa data
+  const tracciato = (id) => isApp(id) || LETTI.some((l) => l.id === id);
+  const ricDi = (b) => b.ric || "u" + Number(b.updatedAt || 0).toString(36);
+  const pazKey = (b) => `${maiusc(b.cognome)}|${maiusc(b.nome)}`;
+  let codaStorico = Promise.resolve();
+  function allineaStorico() {
+    codaStorico = codaStorico.then(async () => {
+      if (!S.stoPronto || !S.lettiPronti || !S.db || S.role === "view" || S.role === "off") return;
+      const oggi = ymd(today0()), sto = S.storico || (S.storico = {}), letti = S.letti || {}, scrivi = [];
+      const aperta = (id, ric) => Object.keys(sto).find((k) => sto[k].letto === id && sto[k].ric === ric && !sto[k].al);
+      Object.entries(sto).forEach(([k, r]) => { const b = letti[r.letto]; if (!r.al && (!b || ricDi(b) !== r.ric)) scrivi.push([k, { ...r, al: oggi < r.dal ? r.dal : oggi }]); });
+      Object.entries(letti).forEach(([id, b]) => {
+        if (!tracciato(id) || !b) return;
+        const ric = ricDi(b), dati = { cognome: b.cognome || "", nome: b.nome || "", procedura: b.procedura || "", paz: pazKey(b), ...(isApp(id) ? { appoggio: b.appoggio || "" } : {}) };
+        const k = aperta(id, ric);
+        if (k) { if (Object.keys(dati).some((x) => sto[k][x] !== dati[x])) scrivi.push([k, { ...sto[k], ...dati }]); return; }
+        const dal = b.dal || b.ingresso || ymd(new Date(b.updatedAt || Date.now())), nk = `${id}_${ric}_${dal}`.replace(/[^A-Za-z0-9_-]/g, "");
+        scrivi.push([nk, { letto: id, area: lettoDi(id).area, ric, ...dati, dal, al: "" }]); // stesso giorno, stesso letto: la permanenza si riapre
+      });
+      for (const [k, d] of scrivi) { sto[k] = d; await S.db.doc("storico/" + k).set(d); }
+    }).catch((e) => console.warn("storico letti", e));
+    return codaStorico;
+  }
+  let timerStorico = 0;
+  const allineaPresto = () => { clearTimeout(timerStorico); timerStorico = setTimeout(allineaStorico, 400); };
+
+  // Conti su un periodo: giorni = notti trascorse (minimo 1 per chi entra ed esce lo stesso giorno), tagliati sul periodo
+  function contiStorico(dal, al) {
+    const oggi = ymd(today0()), fineP = ymd(addDays(parse(al), 1));
+    const righe = Object.values(S.storico || {}).filter((r) => r.dal <= al && (r.al || oggi) >= dal).map((r) => {
+      const i = r.dal > dal ? r.dal : dal, f0 = r.al || oggi, f = f0 < fineP ? f0 : fineP;
+      return { ...r, giorni: Math.max(1, daysBetween(i, f)) };
+    }).sort((a, b) => a.dal.localeCompare(b.dal) || a.cognome.localeCompare(b.cognome));
+    const gruppo = (rr) => { const ric = new Set(rr.map((r) => r.ric)), gg = rr.reduce((s, r) => s + r.giorni, 0);
+      return { paz: new Set(rr.map((r) => r.paz)).size, ricoveri: ric.size, giorni: gg, media: ric.size ? gg / ric.size : 0 }; };
+    const posti = (area) => area === "ti" ? perNumero(LETTI.filter((l) => l.area === "ti")).map((l) => ({ nome: l.nome, rr: righe.filter((r) => r.letto === l.id) }))
+      : [...perNumero(LETTI.filter((l) => l.area === "rep" && !l.agg)), ...perNumero(LETTI.filter((l) => l.agg))].map((l) => ({ nome: l.nome, rr: righe.filter((r) => r.letto === l.id) }))
+        .concat([{ nome: "Letti di appoggio", rr: righe.filter((r) => isApp(r.letto)) }]);
+    const aree = [["ti", "Terapia intensiva"], ["rep", "Reparto"]].map(([a, titolo]) => ({ titolo,
+      letti: posti(a).map((p) => ({ nome: p.nome, ...gruppo(p.rr) })), tot: gruppo(righe.filter((r) => r.area === a)) }));
+    return { righe, aree };
+  }
+  const nomeLettoSto = (r) => isApp(r.letto) ? "Appoggio" + (r.appoggio ? " · " + r.appoggio : "") : lettoDi(r.letto)?.nome || r.letto;
+  const fmtMedia = (x) => x ? x.toFixed(1).replace(".", ",") : "–";
+  function storicoHtml() {
+    const oggi = ymd(today0());
+    if (oggi < STORICO_DAL) return `<div class="card" id="storico"><h3>Storico occupazione letti</h3><p class="muted" style="margin:0">I ricoveri nei letti si registrano già da adesso. La consultazione e l'Excel saranno disponibili dal ${fmtNum(STORICO_DAL)}.</p></div>`;
+    const dal = S.stoDal || `${oggi.slice(0, 4)}-01-01`, al = S.stoAl || oggi, { righe, aree } = contiStorico(dal, al);
+    const tab = (a) => `<h4 style="margin:12px 0 6px">${a.titolo}</h4><div style="overflow-x:auto"><table class="imp-tab sto-tab"><thead><tr><th>Letto</th><th>Pazienti diversi</th><th>Ricoveri</th><th>Giorni occupati</th><th>Degenza media (giorni)</th></tr></thead><tbody>
+      ${a.letti.map((l) => `<tr><td>${esc(l.nome)}</td><td>${l.paz}</td><td>${l.ricoveri}</td><td>${l.giorni}</td><td>${fmtMedia(l.media)}</td></tr>`).join("")}
+      <tr class="sto-tot"><td>Totale ${a.titolo.toLowerCase()}</td><td>${a.tot.paz}</td><td>${a.tot.ricoveri}</td><td>${a.tot.giorni}</td><td>${fmtMedia(a.tot.media)}</td></tr></tbody></table></div>`;
+    return `<div class="card" id="storico"><h3>Storico occupazione letti</h3>
+      <form class="loc-bar" id="f-storico">${campoData("sto-dal", "Dal", dal)}${campoData("sto-al", "Al", al)}
+        <button type="button" class="btn small" data-act="sto-aggiorna">Mostra</button><button type="button" class="btn small primary" data-act="sto-excel">Esporta Excel</button></form>
+      ${aree.map(tab).join("")}
+      <p class="hint" style="margin:6px 0 0">Ricoveri: permanenze nel letto (nel totale di area chi cambia letto nella stessa area conta una volta). Giorni: notti passate nel letto entro il periodo, almeno 1. Degenza media = giorni ÷ ricoveri.</p>
+      <details style="margin-top:8px"><summary>Elenco ricoveri (${righe.length})</summary>${righe.length ? `<div style="overflow-x:auto"><table class="imp-tab sto-tab"><thead><tr><th>Letto</th><th>Paziente</th><th>Intervento</th><th>Dal</th><th>Al</th><th>Giorni</th></tr></thead><tbody>
+        ${righe.map((r) => `<tr><td>${esc(nomeLettoSto(r))}</td><td>${esc(pazNome(r))}</td><td>${esc(r.procedura || "")}</td><td>${fmtNum(r.dal)}</td><td>${r.al ? fmtNum(r.al) : "in corso"}</td><td>${r.giorni}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nessun ricovero nel periodo.</p>`}</details></div>`;
+  }
+  async function excelStorico() {
+    const dal = S.stoDal || `${ymd(today0()).slice(0, 4)}-01-01`, al = S.stoAl || ymd(today0()), { righe, aree } = contiStorico(dal, al);
+    const wb = new ExcelJS.Workbook(); wb.creator = "Lista Operatoria";
+    const thin = { style: "thin", color: { argb: "FF9AA5B1" } };
+    const foglio = (nome, head, widths, rows, tot) => {
+      const ws = wb.addWorksheet(nome, { views: [{ state: "frozen", ySplit: 1 }] });
+      ws.columns = head.map((h, i) => ({ header: h, width: widths[i] }));
+      rows.forEach((r) => ws.addRow(r));
+      ws.eachRow((r, n) => { for (let c = 1; c <= head.length; c++) { const cell = r.getCell(c);
+        cell.font = { name: "Arial", size: 10, bold: n === 1 || tot.includes(n), ...(n === 1 ? { color: { argb: "FFFFFFFF" } } : {}) };
+        if (n === 1) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F3A8A" } };
+        cell.border = { top: thin, left: thin, bottom: thin, right: thin }; cell.alignment = { vertical: "top", wrapText: true }; } });
+    };
+    const rs = [], tot = [];
+    aree.forEach((a) => { a.letti.forEach((l) => rs.push([a.titolo, l.nome, l.paz, l.ricoveri, l.giorni, l.media ? +l.media.toFixed(1) : ""]));
+      rs.push([a.titolo, "TOTALE", a.tot.paz, a.tot.ricoveri, a.tot.giorni, a.tot.media ? +a.tot.media.toFixed(1) : ""]); tot.push(rs.length + 1); });
+    foglio("Riepilogo", ["Area", "Letto", "Pazienti diversi", "Ricoveri", "Giorni occupati", "Degenza media (giorni)"], [20, 26, 16, 12, 16, 18], rs, tot);
+    foglio("Ricoveri", ["Area", "Letto", "Cognome", "Nome", "Intervento", "Dal", "Al", "Giorni"], [18, 26, 18, 16, 36, 12, 12, 9],
+      righe.map((r) => [r.area === "ti" ? "Terapia intensiva" : "Reparto", nomeLettoSto(r), r.cognome, r.nome, r.procedura || "", fmtNum(r.dal), r.al ? fmtNum(r.al) : "in corso", r.giorni]), []);
+    await salvaFile(`Occupazione letti ${fmtNum(dal).replace(/\//g, "-")} - ${fmtNum(al).replace(/\//g, "-")}.xlsx`, new Uint8Array(await wb.xlsx.writeBuffer()));
+  }
   // Assegna un letto libero: paziente dalla lista d'attesa oppure scritto a mano
   function sheetAssegna(lid, attesaPre = "") {
     const l = lettoDi(lid), tx = testiLetto(l);
@@ -3938,6 +4032,11 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "letto-assegna") { const l = LETTI.find((x) => x.area === b.dataset.area && !x.agg && !occ(x.id)) || LETTI.find((x) => x.agg && !occ(x.id)); if (!l) { toast("Reparto pieno, anche gli aggiuntivi: aggiungi un letto di appoggio"); sheetAssegna(nuovoApp(), b.dataset.paz); return; } sheetAssegna(l.id, b.dataset.paz); }
       else if (act === "letto-sposta") await portaIn(b.dataset.letto, b.dataset.area);
       else if (act === "wti-togli") { if (b.dataset.ok) { await salvaLetto(b.dataset.letto, null); toast("Tolto dall'elenco"); } else { b.dataset.ok = "1"; b.textContent = "Tocca ancora per togliere"; } }
+      else if (act === "sto-aggiorna" || act === "sto-excel") {
+        let dal = $("#sto-dal").value || STORICO_DAL, al = $("#sto-al").value || ymd(today0());
+        if (dal < STORICO_DAL) dal = STORICO_DAL; if (al < dal) { toast("La data finale è prima di quella iniziale"); return; }
+        S.stoDal = dal; S.stoAl = al;
+        if (act === "sto-excel") await excelStorico(); else { render(); $("#storico")?.scrollIntoView({ block: "start" }); } }
       else if (act === "letti-durate") { const f = $("#f-durate"); await S.db.doc("config/letti").set({ ...(S.cfgLetti || {}), giorniTI: f.giorniTI.value === "" ? "" : +f.giorniTI.value, giorniReparto: f.giorniReparto.value === "" ? "" : +f.giorniReparto.value }); toast("Durate tipiche salvate"); }
       else if (act === "swap") { await invertiSlot(date); toast("1° e 2° intervento invertiti"); }
       else if (act === "cchped") { await saveSlot(date, slot, { cchped: true }); toast(`Slot riservato a ${CCHPED}`); }
@@ -4030,7 +4129,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     let pending = 3;
     const toMap = (snap) => Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
     const lost = () => toast("Collegamento alla lista interrotto. Ricarica la pagina.");
-    db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); if (S.ready) render(); });
+    db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); S.lettiPronti = true; if (S.ready) render(); allineaPresto(); });
+    db.collection("storico").onSnapshot((s) => { S.storico = toMap(s); S.stoPronto = true; if (S.ready && S.tab === "letti") render(); allineaPresto(); });
     db.doc("config/letti").onSnapshot((d) => { S.cfgLetti = d.exists ? d.data() : {}; if (S.ready && S.tab === "letti") render(); });
     ["programma", "esecuzione", "attesa"].forEach((k) => db.collection(k).onSnapshot((s) => {
       S[k] = toMap(s);
