@@ -4997,9 +4997,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
           (r.drg_scelta ? r.drg_scelta.map((d) => '<button type="button" class="btn small" data-drg="' + esc(d) + '">' + esc(d) + (d.startsWith('110') ? ' (con CC)' : ' (senza CC)') + '</button>').join('') : '') + reset('drg') + '</div>' +
         '<div class="hint">Proposta: ' + esc(r.drg_motivo) + '.</div>' +
         (di ? '<div class="pv-drginfo"><strong>DRG ' + esc(di.code) + (di.prof ? ' – ' + esc(di.prof) : '') + '</strong>: ' + esc(di.des || 'non presente in drg.xlsx') + (di.profDes ? ' — profilo ' + esc(di.prof) + ': ' + esc(di.profDes) : '') +
-          (di.al ? '<br>Tariffa ordinaria € ' + di.al.tariffa.toLocaleString('it-IT') + ' · soglia ' + di.al.soglia + ' giorni (' + esc(di.al.fonte) + ')'
-            : di.profili.length ? '<br><strong class="pv-red">Nell\'Allegato 1 questo DRG ha i profili ' + esc(di.profili.join(', ')) + ': indicarne uno (es. ' + esc(di.code + ' – ' + di.profili[0]) + ').</strong>'
-            : '<br>Non presente nell\'Allegato 1: tariffa non disponibile nell\'app.') +
+          (!di.al && di.profili.length ? '<br><strong class="pv-red">Questo DRG ha i profili ' + esc(di.profili.join(', ')) + ': indicarne uno (es. ' + esc(di.code + ' – ' + di.profili[0]) + ').</strong>' : '') +
           '<br><span class="muted">Il DRG del preventivo deve coincidere con quello assegnato in SDO, salvo motivazioni documentabili.</span></div>' : '') + msgs('drg'), cls('drg')) +
       row('Data ricovero', '<input type="text" id="pv-dataric" value="' + esc(r.data_ric) + '" style="max-width:280px">' + reset('data_ric') + msgs('data_ric'), cls('data_ric')) +
       row('Notti · camera', '<div class="val muted">8 · ☒ REPARTO SPECIALISTICO</div>') +
