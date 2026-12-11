@@ -206,6 +206,10 @@ details.sec[open] { padding-bottom: 12px; }
 details.sec > summary { cursor: pointer; font-weight: 700; padding: 12px 0; min-height: var(--tap); list-style-position: inside; }
 details.sec > .in { display: grid; gap: 12px; }
 .upper input:not([type=date]), .upper textarea { text-transform: uppercase; }
+.ex-prog { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 116px); gap: 4px 8px; align-items: end; padding-top: 8px; border-top: 1px solid var(--line); }
+.ex-prog > strong, .ex-prog > .check { grid-column: 1 / -1; }
+.ex-prog .field { margin: 0; }
+.ex-prog input[type="time"] { min-height: 44px; width: 100%; min-width: 0; box-sizing: border-box; }
 .exams { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .exam { min-height: 40px; text-align: left; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
 .exam[data-st="1"], .exam[data-st="2"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -3357,6 +3361,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Segni in alto sul fronte della scheda: LP cerchiato per la libera professione; SOSPESO e STUDIO in rosso, stessa grandezza, senza cerchio
   const segniScheda = (a) => [a.sospeso ? '<span class="mk-t">SOSPESO</span>' : "", a.studio ? '<span class="mk-t">STUDIO</span>' : "", a.regime === "SOLV" ? '<span class="mk-s" aria-label="Libera professione">LP</span>' : ""].join("");
 
+  // Esami segnati (tranne quelli di routine): data e ora previste, oppure "da programmare". Coronarografia e TC cuore tengono la data nei campi di sempre
+  const kEs = (e) => e.replace(/[^A-Z]/g, "");
+  const CAMPO_DATA_ES = { CORONAROGRAFIA: "data_coro", "TC CUORE": "data_tac" };
+  const dataEsame = (a, e) => (CAMPO_DATA_ES[e] ? a[CAMPO_DATA_ES[e]] : a.esami_date?.[e]?.data) || "";
+  const esameProgHtml = (a, e, on) => { const k = kEs(e), x = a.esami_date?.[e] || {};
+    return `<div class="ex-prog" data-exp="${e}" ${on ? "" : "hidden"}><strong>${e}</strong>
+      ${campoData(CAMPO_DATA_ES[e] || "exd_" + k, "Data prevista", dataEsame(a, e), !!x.prog)}
+      <div class="field"><label for="exo_${k}">Ora</label><input type="time" id="exo_${k}" name="exo_${k}" value="${esc(x.ora || "")}" ${x.prog ? "disabled" : ""}></div>
+      <label class="check"><input type="checkbox" name="exp_${k}" ${x.prog ? "checked" : ""}> Da programmare</label></div>`; };
+  const svuotaData = (box) => { if (!box) return; $('input[type="hidden"]', box).value = ""; $(".cal-txt", box).value = ""; $(".cal-pan", box).hidden = true; };
   function schedaFields(a) {
     const dg = a.diagnosi || [], ex = new Set(a.esami || []), exd = new Set(a.esami_dubbi || []);
     if (a.data_coro) ex.add("CORONAROGRAFIA"); // con la data, l'esame è previsto
@@ -3389,6 +3403,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </div></div>
       ${field("data_ric", "Data ricovero prevista", a.data_ric, 'autocomplete="off"')}
       ${campoData("ingresso", 'Data di ingresso <span class="opt">(opzionale)</span>', a.ingresso)}
+      <div class="field"><label for="riabilitazione">Riabilitazione <span class="opt">(facoltativa)</span></label><textarea id="riabilitazione" name="riabilitazione" rows="2">${esc(a.riabilitazione || "")}</textarea></div>
     </div></details>
     <details class="sec" open><summary>Diagnosi e intervento</summary><div class="in">
       ${field("diag1", "Diagnosi", dg[0], 'autocomplete="off"')}${field("diag2", 'Diagnosi <span class="opt">(riga 2)</span>', dg[1], 'autocomplete="off"')}
@@ -3399,7 +3414,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     <details class="sec"><summary>Esami da effettuare il giorno del ricovero</summary><div class="in">
       <div class="exams">${ESAMI.map((e) => { const st = exd.has(e) ? 2 : ex.has(e) ? 1 : 0; return `<button type="button" class="exam" data-ex="${e}" data-st="${st}" aria-pressed="${st > 0}">${["☐", "☒", "☒"][st]} ${e}${st === 2 ? " ?" : ""}</button>`; }).join("")}</div>
       <span class="hint">Tocca: ☐ → ☒ da fare → ☒ ? dubbio → ☐.</span>
-      <div class="grid2">${campoData("data_coro", 'Data coronarografia <span class="opt">(se prevista)</span>', a.data_coro, !ex.has("CORONAROGRAFIA"))}${campoData("data_tac", 'Data TC cuore <span class="opt">(se prevista)</span>', a.data_tac, !ex.has("TC CUORE"))}</div>
+      <div id="ex-date" style="display:grid;gap:8px">${ESAMI.filter((e) => !ESAMI_ROUTINE.includes(e)).map((e) => esameProgHtml(a, e, ex.has(e))).join("")}</div>
       ${field("altro", "Altro", a.altro, 'autocomplete="off"')}
     </div></details>
     <details class="sec"><summary>Note, allergie, patologie</summary><div class="in">
@@ -3439,14 +3454,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     form.querySelectorAll(".exam").forEach((b) => b.addEventListener("click", () => {
       const st = (+b.dataset.st + 1) % 3; b.dataset.st = st; b.setAttribute("aria-pressed", st > 0);
       b.textContent = `${["☐", "☒", "☒"][st]} ${b.dataset.ex}${st === 2 ? " ?" : ""}`;
-      // date di coronarografia e TC cuore: si scelgono solo con l'esame segnato; togliendo il segno la data si cancella
-      const campo = { CORONAROGRAFIA: "data_coro", "TC CUORE": "data_tac" }[b.dataset.ex];
-      const box = campo && $(`[data-cal="${campo}"]`, form);
-      if (box) {
-        box.classList.toggle("cal-off", st === 0);
-        if (st === 0) { $('input[type="hidden"]', box).value = ""; $(".cal-txt", box).value = ""; $(".cal-pan", box).hidden = true; }
-      }
+      // data e ora dell'esame: visibili solo con l'esame segnato; togliendo il segno si cancellano
+      const riga = $(`[data-exp="${b.dataset.ex}"]`, form); if (!riga) return;
+      riga.hidden = st === 0;
+      if (st === 0) { svuotaData($(".cal-field", riga)); $('input[type="time"]', riga).value = ""; const pr = $('input[type="checkbox"]', riga); if (pr.checked) { pr.checked = false; pr.dispatchEvent(new Event("change", { bubbles: true })); } }
     }));
+    // "Da programmare": data e ora non servono
+    form.addEventListener("change", (e) => { const riga = e.target.closest(".ex-prog"); if (!riga || e.target.type !== "checkbox") return;
+      const box = $(".cal-field", riga), ora = $('input[type="time"]', riga), si = e.target.checked;
+      box.classList.toggle("cal-off", si); ora.disabled = si; if (si) { svuotaData(box); ora.value = ""; } });
     $("#farm-add", form).addEventListener("click", () => { $("#farm-list", form).insertAdjacentHTML("beforeend", farmRow()); $("#farm-list .farm-row:last-child input", form).focus(); });
   }
 
@@ -3461,12 +3477,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       cf: U("cf").replace(/\s/g, ""), codice: U("codice"),
       abit: U("abit"), cell1: U("cell1"), cell2: U("cell2"), mail: U("mail"), res: U("res"), citta: U("citta"), prov: U("prov"),
       visita: fd.get("visita") || "", inserito: fd.get("visita") || fd.get("inserito") || ymd(today0()), medico: U("medico"), chirurgo: U("medico"),
-      regime: fd.get("sospeso") ? "" : fd.get("regime") || "", urgente: !!fd.get("urgente"), sospeso: !!fd.get("sospeso"), studio: !!fd.get("studio"), classe: fd.get("classe") || "", data_ric: U("data_ric"), ingresso: fd.get("ingresso") || "", data_coro: fd.get("data_coro") || "", data_tac: fd.get("data_tac") || "",
+      regime: fd.get("sospeso") ? "" : fd.get("regime") || "", urgente: !!fd.get("urgente"), sospeso: !!fd.get("sospeso"), studio: !!fd.get("studio"), classe: fd.get("classe") || "", data_ric: U("data_ric"), ingresso: fd.get("ingresso") || "", data_coro: fd.get("data_coro") || "", data_tac: fd.get("data_tac") || "", riabilitazione: lines(U("riabilitazione")).join("\n"),
       diagnosi: [U("diag1"), U("diag2")], procedura: U("procedura"), procedura2: U("procedura2"), accesso: fd.get("accesso") || "",
       esami: ex.filter((b) => b.dataset.st !== "0").map((b) => b.dataset.ex), esami_dubbi: ex.filter((b) => b.dataset.st === "2").map((b) => b.dataset.ex), altro: U("altro"),
       note: lines(U("note")).slice(0, 3).join("\n"), allergie: U("allergie"), nessuna_allergia: !!fd.get("nessuna_allergia"), patologie: lines(U("patologie")),
       terapia: t === "si" ? true : t === "no" ? false : (farmaci.length ? true : null), farmaci, verifica: String(fd.get("verifica") || "").trim(),
     };
+    out.esami_date = {};
+    out.esami.filter((e) => !ESAMI_ROUTINE.includes(e)).forEach((e) => { const k = kEs(e), prog = !!fd.get("exp_" + k), ora = prog ? "" : fd.get("exo_" + k) || "", data = prog || CAMPO_DATA_ES[e] ? "" : fd.get("exd_" + k) || "";
+      if (prog && CAMPO_DATA_ES[e]) out[CAMPO_DATA_ES[e]] = "";
+      if (prog || ora || data) out.esami_date[e] = { ...(data ? { data } : {}), ...(ora ? { ora } : {}), ...(prog ? { prog: true } : {}) }; });
     const cfr = cfVerifica(out.cf, out.nascita, out.sesso);
     if (cfr.conflict && !out.verifica.toUpperCase().includes("CF IN CONTRASTO")) out.verifica = [out.verifica, cfr.note].filter(Boolean).join("\n");
     return out;
@@ -3901,6 +3921,9 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   const medicoRef = (p) => (p?.attesaId && (S.attesa[p.attesaId]?.chirurgo || S.attesa[p.attesaId]?.medico)) || p?.medico || "";
   // Data di ingresso: dalla scheda in lista d'attesa collegata allo slot
   const ingressoRef = (p) => (p?.attesaId && S.attesa[p.attesaId]?.ingresso) || "";
+  // Quando è previsto un esame: data e ora (AMB = prima dell'ingresso, in ambulatorio), oppure "da programmare"
+  const quandoEsame = (a, e, senza) => { const d = dataEsame(a, e), x = a.esami_date?.[e] || {};
+    return x.prog ? " da programmare" : d ? ` ${fmtNum(d)}${x.ora ? " ore " + x.ora : ""}${a.ingresso && d < a.ingresso ? " AMB" : ""}` : x.ora ? ` ore ${x.ora}` : senza; };
   // Coronarografia e TC cuore: data dalla scheda; se l'esame è segnato ma senza data, "da definire"
   const esamiCuore = (p) => {
     const a = p?.attesaId && S.attesa[p.attesaId]; if (!a) return "";
@@ -3909,15 +3932,15 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     const testo = [a.note, a.altro, a.procedura, a.procedura2, ...(a.diagnosi || []), ...(a.patologie || [])].join("\n").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
     const giaFatta = (re) => new RegExp(re.source + String.raw`[^\n]{0,15}?GIA'?\s*(STAT[AO]\s*)?(FATT|ESEGUIT)`).test(testo);
     const coroFatta = giaFatta(/\bCORO(NAROGRAFIA)?\b/), tacFatta = giaFatta(/\b(TAC|TC|ANGIO\s*TC)\s*(DEL\s*)?CUORE\b/);
-    return [["CORO", a.data_coro, ex.includes("CORONAROGRAFIA"), coroFatta], ["TAC CUORE", a.data_tac, ex.includes("TC CUORE"), tacFatta]]
-      .filter(([, d, segnato, fatta]) => d || segnato || fatta).map(([n, d, , fatta]) => `${n}: ${fatta ? "GIÀ FATTA" : d ? fmtNum(d) + (a.ingresso && d < a.ingresso ? " AMB" : "") : "da definire"}`).join("  ·  "); // AMB: prima del ricovero, in ambulatorio
+    return [["CORO", "CORONAROGRAFIA", coroFatta], ["TAC CUORE", "TC CUORE", tacFatta]]
+      .filter(([, e, fatta]) => dataEsame(a, e) || ex.includes(e) || fatta).map(([n, e, fatta]) => `${n}: ${fatta ? "GIÀ FATTA" : quandoEsame(a, e, " da definire").trim()}`).join("  ·  ");
   };
   // Report come pagine di un calendario settimanale: una pagina per settimana, una colonna per giorno, due slot per giorno
   // Pianificazione ricovero: per ogni paziente in sala nel periodo, gli accertamenti preoperatori da organizzare
   const ESAMI_ROUTINE = ["EMATOCHIMICI", "ECG", "RX TORACE"];
   const esamiPreop = (p) => {
     const a = (p?.attesaId && S.attesa[p.attesaId]) || {}, dubbi = new Set(a.esami_dubbi || []);
-    const es = (a.esami || []).filter((e) => !ESAMI_ROUTINE.includes(e) && e !== "CORONAROGRAFIA" && e !== "TC CUORE").map((e) => e + (dubbi.has(e) ? " ?" : ""));
+    const es = (a.esami || []).filter((e) => !ESAMI_ROUTINE.includes(e) && e !== "CORONAROGRAFIA" && e !== "TC CUORE").map((e) => e + (dubbi.has(e) ? " ?" : "") + quandoEsame(a, e, ""));
     if (a.altro) es.push(a.altro.toUpperCase());
     return es.join(", ");
   };
@@ -3959,24 +3982,38 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       const conLP = giorni.some((g) => lpRooms(ymd(g)).length);
       // Con sale LP: due righe ordinarie più basse (30% ciascuna) e la riga LP più alta (40%)
       const cw = (PW - 2 * M) / giorni.length, hh = 9, H = bottom - top - hh, sh = conLP ? H * 0.3 : H / 2, shLP = H * 0.4;
-      const pazBox = (p, x, yy, small, lp) => {
+      const pazBox = (p, x, yy, small, lp, yMax = Infinity) => {
         if (p.cchped) { txt(CCHPED, x + 3, yy, small ? 9 : 10.5, "bold"); txt("Cardiochirurgia pediatrica", x + 3, yy + (small ? 4.5 : 5.5), small ? 8 : 9, "normal", mut); return yy + 10; }
         const nome = wrap([p.cognome, p.nome].filter(Boolean).join(" ").toUpperCase() || pazNome(p), small ? 9 : 10.5, "bold", cw - 6);
         txt(nome, x + 3, yy, small ? 9 : 10.5, "bold");
         if (lp) { doc.setFont("helvetica", "bold"); doc.setFontSize(small ? 9 : 10.5); const w = doc.getTextWidth(nome[nome.length - 1]), yl = yy + (nome.length - 1) * (small ? 4 : 4.6);
           if (w + 10 < cw - 6) txt("LP", x + 3 + w + 2, yl, small ? 9 : 10.5, "bold", ROSSO_LP); else { txt("LP", x + 3, yl + (small ? 4 : 4.6), small ? 9 : 10.5, "bold", ROSSO_LP); yy += small ? 4 : 4.6; } }
         yy += nome.length * (small ? 4 : 4.6) + 1.5;
+        if (ric) { // sotto il nome, in piccolo: nascita e CF, poi la diagnosi
+          const a = (p.attesaId && S.attesa[p.attesaId]) || p, fsP = small ? 6.8 : 7.5, lhP = small ? 3 : 3.4;
+          // nascita e CF sulla stessa riga se ci stanno, altrimenti il CF va sotto
+          const nas = a.nascita ? (a.sesso === "F" ? "Nata il " : a.sesso === "M" ? "Nato il " : "Nato/a il ") + fmtNum(a.nascita) : "", cfT = a.cf ? "CF " + a.cf : "";
+          const una = [nas, cfT].filter(Boolean).join(" · "), ana = una && wrap(una, fsP, "normal", cw - 6).length === 1 ? [una] : [nas, cfT].filter(Boolean);
+          if (ana.length) { txt(ana.map(pdfSafe), x + 3, yy, fsP, "normal", mut); yy += ana.length * lhP; }
+          const dg = (a.diagnosi || []).filter(Boolean).join(" ");
+          if (dg) { const r = wrap("DIAGNOSI: " + dg, fsP, "normal", cw - 6).slice(0, 2); txt(r, x + 3, yy, fsP, "normal", mut); yy += r.length * lhP; }
+          if (ana.length || dg) yy += 1;
+        }
         const intv = wrap([p.procedura, p.procedura2].filter(Boolean).join(" ") || "Intervento da definire", small ? 8 : 9, "normal", cw - 6);
-        txt(intv, x + 3, yy, small ? 8 : 9, "normal"); yy += intv.length * (small ? 3.5 : 4) + (small ? 1.5 : 3);
+        txt(intv, x + 3, yy, small ? 8 : 9, "normal"); yy += intv.length * (small ? 3.5 : 4) + (small ? 1.5 : ric ? 2 : 3);
         if (ric) { // pianificazione ricovero: ingresso, accertamenti, coro/TAC, telefoni, note della programmazione
-          const fs = small ? 7.5 : 8.5, lh = small ? 3.3 : 3.8, gap = small ? 1 : 2;
-          const riga = (t, style, rgb, max) => { if (!t) return; const r = wrap(t, fs, style, cw - 6).slice(0, max); txt(r, x + 3, yy, fs, style, rgb); yy += r.length * lh + gap; };
+          const fs = small ? 7.5 : 8.5, lh = small ? 3.3 : 3.6, gap = small ? 1 : 1.2;
+          // le righe che non stanno nel riquadro si tagliano con "…" (il dettaglio completo è nella scheda)
+          const riga = (t, style, rgb, max) => { if (!t) return; const tutte = wrap(t, fs, style, cw - 6), n = Math.min(max, tutte.length, Math.floor((yMax - yy) / lh) + 1); if (n <= 0) return;
+            const r = tutte.slice(0, n);
+            if (n < tutte.length) { let u = r[n - 1] + "…"; doc.setFont("helvetica", style); doc.setFontSize(fs); while (doc.getTextWidth(u) > cw - 6 && u.length > 4) u = u.slice(0, -3).trimEnd() + "…"; r[n - 1] = u; } txt(r, x + 3, yy, fs, style, rgb); yy += r.length * lh + gap; };
           const ing = ingressoRef(p);
           riga("INGRESSO: " + (ing ? fmtNum(ing) : "da definire"), "bold", ing ? ink : mut, 1);
           riga(esamiPreop(p) ? "ESAMI: " + esamiPreop(p) : "", "normal", ink, 4);
           riga(esamiCuore(p), "bold", [30, 84, 160], 2);
           { const fs = farmaciDaSospendere(p); if (fs.length) riga("SOSPENDERE: " + fs.join(" · "), "bold", [156, 47, 28], 4); else riga(rigaNessunFarmaco(p), "bold", ink, 2); }
           riga(telefoniRef(p) ? "TEL: " + telefoniRef(p) : "", "normal", ink, 2);
+          { const r = p.attesaId && S.attesa[p.attesaId]?.riabilitazione; riga(r ? "RIABILITAZIONE: " + lines(r).join(" · ") : "", "normal", ink, 2); }
           riga(p.note ? "NOTE: " + lines(p.note).join(" · ") : "", "normal", mut, 2);
           if (p.bozza) { txt("BOZZA", x + 3, yy, 7.5, "bold", [156, 47, 28]); yy += 4; }
           return yy;
@@ -4002,7 +4039,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
           txt(sl.k === "s1" ? "1° INTERVENTO · 8:00" : "2° INTERVENTO · A SEGUIRE", x + 3, y + 5.5, 7, "bold", mut);
           const p = S.programma[d]?.slots?.[sl.k];
           if (!p) { txt("Libero", x + 3, y + 13, 9, "italic", mut); return; }
-          pazBox(p, x, y + 13, conLP, pazLP(p, false));
+          pazBox(p, x, y + 13, conLP, pazLP(p, false), y + sh - 2);
         });
         if (conLP) {
           const y = top + hh + 2 * sh, rooms = lpRooms(d), viola = [92, 61, 140];
@@ -4022,7 +4059,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
               txt(nome, x + 3, yy, 8, "bold");
               { doc.setFont("helvetica", "bold"); doc.setFontSize(8); const w = doc.getTextWidth(nome[nome.length - 1]); txt("LP", Math.min(x + 3 + w + 2, x + cw - 8), yy + (nome.length - 1) * 3.5, 8, "bold", ROSSO_LP); }
               yy += nome.length * 3.5;
-              const det = wrap([[p.procedura, p.procedura2].filter(Boolean).join(" "), medicoRef(p) ? cognomeMedico(medicoRef(p)) : "", ingressoRef(p) ? "INGRESSO " + fmtNum(ingressoRef(p)) : "", kind === "week" || ric ? esamiCuore(p) : "", ric ? esamiPreop(p) : "", ric ? (farmaciDaSospendere(p).length ? "SOSPENDERE " + farmaciDaSospendere(p).join(", ") : rigaNessunFarmaco(p)) : "", ric ? telefoniRef(p) : ""].filter(Boolean).join(" · "), 7, "normal", cw - 6).slice(0, 3);
+              const aR = (p.attesaId && S.attesa[p.attesaId]) || p;
+              const det = wrap([ric && aR.nascita ? (aR.sesso === "F" ? "NATA IL " : aR.sesso === "M" ? "NATO IL " : "NATO/A IL ") + fmtNum(aR.nascita) : "", ric && aR.cf ? "CF " + aR.cf : "", ric ? (aR.diagnosi || []).filter(Boolean).join(" ") : "", [p.procedura, p.procedura2].filter(Boolean).join(" "), medicoRef(p) ? cognomeMedico(medicoRef(p)) : "", ingressoRef(p) ? "INGRESSO " + fmtNum(ingressoRef(p)) : "", kind === "week" || ric ? esamiCuore(p) : "", ric ? esamiPreop(p) : "", ric ? (farmaciDaSospendere(p).length ? "SOSPENDERE " + farmaciDaSospendere(p).join(", ") : rigaNessunFarmaco(p)) : "", ric ? telefoniRef(p) : "", ric && aR.riabilitazione ? "RIABILITAZIONE " + lines(aR.riabilitazione).join(" ") : ""].filter(Boolean).join(" · "), 7, "normal", cw - 6).slice(0, ric ? 5 : 3);
               txt(det, x + 3, yy, 7, "normal", acc); yy += det.length * 3.1 + 1.6;
             });
           });
