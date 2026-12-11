@@ -206,10 +206,10 @@ details.sec[open] { padding-bottom: 12px; }
 details.sec > summary { cursor: pointer; font-weight: 700; padding: 12px 0; min-height: var(--tap); list-style-position: inside; }
 details.sec > .in { display: grid; gap: 12px; }
 .upper input:not([type=date]), .upper textarea { text-transform: uppercase; }
-.ex-prog { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 116px); gap: 4px 8px; align-items: end; padding-top: 8px; border-top: 1px solid var(--line); }
-.ex-prog > strong, .ex-prog > .check { grid-column: 1 / -1; }
+.ex-prog { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .ex-prog .field { margin: 0; }
-.ex-prog input[type="time"] { min-height: 44px; width: 100%; min-width: 0; box-sizing: border-box; }
+.ex-prog .seg { flex-wrap: wrap; }
+.ex-prog input[type="time"] { min-height: 44px; width: 140px; max-width: 100%; box-sizing: border-box; }
 .exams { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .exam { min-height: 40px; text-align: left; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
 .exam[data-st="1"], .exam[data-st="2"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -3365,11 +3365,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const kEs = (e) => e.replace(/[^A-Z]/g, "");
   const CAMPO_DATA_ES = { CORONAROGRAFIA: "data_coro", "TC CUORE": "data_tac" };
   const dataEsame = (a, e) => (CAMPO_DATA_ES[e] ? a[CAMPO_DATA_ES[e]] : a.esami_date?.[e]?.data) || "";
-  const esameProgHtml = (a, e, on) => { const k = kEs(e), x = a.esami_date?.[e] || {};
+  // Quando: mattina, pomeriggio, ora esatta (si apre il campo dell'ora) oppure da programmare (senza data)
+  const QUANDO_ES = [["mattina", "Mattina"], ["pomeriggio", "Pomeriggio"], ["ora", "Ora"], ["prog", "Da programmare"]];
+  const quandoDi = (x) => x.prog ? "prog" : x.quando || (x.ora ? "ora" : "");
+  const esameProgHtml = (a, e, on) => { const k = kEs(e), x = a.esami_date?.[e] || {}, q = quandoDi(x);
     return `<div class="ex-prog" data-exp="${e}" ${on ? "" : "hidden"}><strong>${e}</strong>
-      ${campoData(CAMPO_DATA_ES[e] || "exd_" + k, "Data prevista", dataEsame(a, e), !!x.prog)}
-      <div class="field"><label for="exo_${k}">Ora</label><input type="time" id="exo_${k}" name="exo_${k}" value="${esc(x.ora || "")}" ${x.prog ? "disabled" : ""}></div>
-      <label class="check"><input type="checkbox" name="exp_${k}" ${x.prog ? "checked" : ""}> Da programmare</label></div>`; };
+      ${campoData(CAMPO_DATA_ES[e] || "exd_" + k, "Data prevista", dataEsame(a, e), q === "prog")}
+      <div class="field"><span class="lab" id="exq-l-${k}">Quando</span>${seg("exq_" + k, QUANDO_ES, q, `aria-labelledby="exq-l-${k}"`)}</div>
+      <div class="field" data-ora ${q === "ora" ? "" : "hidden"}><label for="exo_${k}">Ora esatta</label><input type="time" id="exo_${k}" name="exo_${k}" value="${esc(x.ora || "")}"></div></div>`; };
   const svuotaData = (box) => { if (!box) return; $('input[type="hidden"]', box).value = ""; $(".cal-txt", box).value = ""; $(".cal-pan", box).hidden = true; };
   function schedaFields(a) {
     const dg = a.diagnosi || [], ex = new Set(a.esami || []), exd = new Set(a.esami_dubbi || []);
@@ -3457,12 +3460,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       // data e ora dell'esame: visibili solo con l'esame segnato; togliendo il segno si cancellano
       const riga = $(`[data-exp="${b.dataset.ex}"]`, form); if (!riga) return;
       riga.hidden = st === 0;
-      if (st === 0) { svuotaData($(".cal-field", riga)); $('input[type="time"]', riga).value = ""; const pr = $('input[type="checkbox"]', riga); if (pr.checked) { pr.checked = false; pr.dispatchEvent(new Event("change", { bubbles: true })); } }
+      if (st === 0) { svuotaData($(".cal-field", riga)); $('input[type="time"]', riga).value = ""; riga.querySelectorAll('input[type="radio"]').forEach((r) => (r.checked = false)); $("[data-ora]", riga).hidden = true; $(".cal-field", riga).classList.remove("cal-off"); }
     }));
-    // "Da programmare": data e ora non servono
-    form.addEventListener("change", (e) => { const riga = e.target.closest(".ex-prog"); if (!riga || e.target.type !== "checkbox") return;
-      const box = $(".cal-field", riga), ora = $('input[type="time"]', riga), si = e.target.checked;
-      box.classList.toggle("cal-off", si); ora.disabled = si; if (si) { svuotaData(box); ora.value = ""; } });
+    // "Ora" apre il campo dell'ora esatta; "Da programmare" toglie data e ora
+    form.addEventListener("change", (e) => { const riga = e.target.closest(".ex-prog"); if (!riga || e.target.type !== "radio") return;
+      const box = $(".cal-field", riga), ora = $('input[type="time"]', riga), q = e.target.value;
+      $("[data-ora]", riga).hidden = q !== "ora"; if (q !== "ora") ora.value = "";
+      box.classList.toggle("cal-off", q === "prog"); if (q === "prog") svuotaData(box); });
     $("#farm-add", form).addEventListener("click", () => { $("#farm-list", form).insertAdjacentHTML("beforeend", farmRow()); $("#farm-list .farm-row:last-child input", form).focus(); });
   }
 
@@ -3484,9 +3488,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       terapia: t === "si" ? true : t === "no" ? false : (farmaci.length ? true : null), farmaci, verifica: String(fd.get("verifica") || "").trim(),
     };
     out.esami_date = {};
-    out.esami.filter((e) => !ESAMI_ROUTINE.includes(e)).forEach((e) => { const k = kEs(e), prog = !!fd.get("exp_" + k), ora = prog ? "" : fd.get("exo_" + k) || "", data = prog || CAMPO_DATA_ES[e] ? "" : fd.get("exd_" + k) || "";
+    out.esami.filter((e) => !ESAMI_ROUTINE.includes(e)).forEach((e) => { const k = kEs(e), q = fd.get("exq_" + k) || "", prog = q === "prog";
+      const ora = q === "ora" ? fd.get("exo_" + k) || "" : "", data = prog || CAMPO_DATA_ES[e] ? "" : fd.get("exd_" + k) || "";
       if (prog && CAMPO_DATA_ES[e]) out[CAMPO_DATA_ES[e]] = "";
-      if (prog || ora || data) out.esami_date[e] = { ...(data ? { data } : {}), ...(ora ? { ora } : {}), ...(prog ? { prog: true } : {}) }; });
+      if (q || data) out.esami_date[e] = { ...(data ? { data } : {}), ...(q && !prog ? { quando: q } : {}), ...(ora ? { ora } : {}), ...(prog ? { prog: true } : {}) }; });
     const cfr = cfVerifica(out.cf, out.nascita, out.sesso);
     if (cfr.conflict && !out.verifica.toUpperCase().includes("CF IN CONTRASTO")) out.verifica = [out.verifica, cfr.note].filter(Boolean).join("\n");
     return out;
@@ -3923,7 +3928,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   const ingressoRef = (p) => (p?.attesaId && S.attesa[p.attesaId]?.ingresso) || "";
   // Quando è previsto un esame: data e ora (AMB = prima dell'ingresso, in ambulatorio), oppure "da programmare"
   const quandoEsame = (a, e, senza) => { const d = dataEsame(a, e), x = a.esami_date?.[e] || {};
-    return x.prog ? " da programmare" : d ? ` ${fmtNum(d)}${x.ora ? " ore " + x.ora : ""}${a.ingresso && d < a.ingresso ? " AMB" : ""}` : x.ora ? ` ore ${x.ora}` : senza; };
+    const q = quandoDi(x), quando = q === "ora" && x.ora ? " ore " + x.ora : q === "mattina" ? " mattina" : q === "pomeriggio" ? " pomeriggio" : "";
+    return q === "prog" ? " da programmare" : d ? ` ${fmtNum(d)}${quando}${a.ingresso && d < a.ingresso ? " AMB" : ""}` : quando ? quando : senza; };
   // Coronarografia e TC cuore: data dalla scheda; se l'esame è segnato ma senza data, "da definire"
   const esamiCuore = (p) => {
     const a = p?.attesaId && S.attesa[p.attesaId]; if (!a) return "";
