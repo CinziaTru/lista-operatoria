@@ -1669,7 +1669,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const corrette = grezza.split(" ").filter(Boolean).map((w) => correggi(w, protette));
     const q = corrette.join(" "), parole = corrette, ha = (re) => re.test(q);
     // Negazioni: "NON (ancora) programmati", "ancora da programmare", "senza data"
-    const nega = (rad) => new RegExp(`\\bNON (\\w+ ){0,2}${rad}|\\bANCORA DA ${rad}|\\bDA ${rad}`).test(q);
+    const nega = (rad) => new RegExp(`\\bNON (\\w+ ){0,3}${rad}|\\bANCORA DA ${rad}|\\bDA ${rad}`).test(q);
     const nonProg = nega("PROGRAMM") || ha(/IN ATTESA DI PROGRAMMAZIONE|SENZA DATA/), siProg = !nonProg && ha(/\bPROGRAMMAT/);
     const nonOper = nega("(OPERAT|ESEGUIT)"), siOper = !nonOper && ha(/\b(OPERAT|ESEGUIT|ARCHIVIO)/);
     const rows = righe0, filtri = [], letto = [];
@@ -1684,9 +1684,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // Mese (+ anno facoltativo) e a quale data si riferisce
     const iM = MESI_IT.findIndex((m) => parole.includes(m)), annoQ = (/\b(20\d\d)\b/.exec(q) || [])[1];
     if (iM >= 0) {
-      // Se la domanda nomina ricovero o ingresso vale quella data, anche con "programmati"/"operati"
-      const campi = ha(/\bRICOVER/) ? [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]] : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]]
-        : siProg ? [["intervento programmato", (a) => a.dataProgrammata]] : siOper ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
+      // Di base il mese è quello del ricovero previsto. Vale la data dell'intervento solo se "programmati/operati/intervento" sta subito prima del mese
+      // (es. "programmati a gennaio", "operati in novembre"); "dovevano essere / previsti / sarebbero a dicembre" o "ricovero" = ricovero previsto.
+      const mese = MESI_IT[iM], vicino = (rad) => new RegExp(`\\b${rad}\\w* (\\w+ ){0,2}${mese}`).test(q);
+      const ricov = ha(/\b(RICOVER|DOVEVAN|DOVREBBER|SAREBBER|PREVIST|INDICAT|ATTESI|ATTESE)/), suProg = siProg && !ricov && vicino("(PROGRAMMAT|INTERVENT)"), suOper = siOper && !ricov && vicino("(OPERAT|ESEGUIT|INTERVENT)");
+      const campi = ricov ? [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]] : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]]
+        : suProg ? [["intervento programmato", (a) => a.dataProgrammata]] : suOper ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
         : ha(/\b(INSERIT|MESSI IN LISTA|ENTRATI IN LISTA)/) ? [["inserimento in lista", (a) => a.inserito]] : ha(/\b(MODULO|VISITA)/) ? [["data del modulo", (a) => a.visita]]
         : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]] : [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]];
       const ok = (v) => { const x = meseAnno(v); return x && x.m === iM + 1 && (!annoQ || !x.a || x.a === +annoQ); };
