@@ -301,6 +301,17 @@ button.mslot { cursor: pointer; }
 .filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 
 .wl { display: grid; gap: 10px; }
+.chat-lista summary { cursor: pointer; }
+.chat-log { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; margin: 12px 0; }
+.chat-msg { padding: 10px 12px; border-radius: var(--r); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
+.chat-msg p { margin: 0 0 4px; }
+.chat-msg.io { background: var(--accent-soft); justify-self: end; max-width: 85%; }
+.chat-msg.app { border: 1px solid var(--line); }
+.chat-letto { font-size: 12px; }
+.chat-elenco { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 4px; }
+.chat-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+.chat-form input { min-width: 0; }
+.linklike { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }
 .wl-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; text-align: left; width: 100%; font: inherit; color: inherit; }
 button.wl-item:hover { border-color: var(--accent); }
 .wl-body { display: grid; gap: 6px; min-width: 0; }
@@ -1278,6 +1289,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return;
     }
     if (S.tab === "attesa" && document.activeElement?.id === "wl-q" && $("#wl-list")) { $("#wl-list").innerHTML = wlListHtml(); return; }
+    if (S.tab === "attesa" && document.activeElement?.id === "wl-chat-q" && $("#wl-list")) { $("#wl-list").innerHTML = wlListHtml(); return; }
     app.innerHTML = { oggi: viewOggi, settimana: viewCal, attesa: viewAttesa, letti: viewLetti, info: viewInfo }[S.tab]();
     fillNames();
   }
@@ -1542,6 +1554,104 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </${tag}>`;
     }).join("")}</div>`;
   }
+  // ---------- Chiedi alla lista: domande in italiano, risposta calcolata sul dispositivo (nessun dato esce) ----------
+  // Capisce: mese (ricovero, ingresso, intervento programmato/eseguito, inserimento, modulo), chirurgo, procedura, stato, regime, priorità, urgenti, sospesi, studi, bozze, FUP, scadute, età.
+  // Ogni risposta dice come ha letto la domanda, così si può controllare.
+  const MESI_IT = ["GENNAIO", "FEBBRAIO", "MARZO", "APRILE", "MAGGIO", "GIUGNO", "LUGLIO", "AGOSTO", "SETTEMBRE", "OTTOBRE", "NOVEMBRE", "DICEMBRE"];
+  const normQ = (s) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9/+ ]/g, " ").replace(/\s+/g, " ").trim();
+  const PAROLE_VUOTE = new Set("QUANTI QUANTE QUALI QUALE CHI COSA SONO SONO HA HANNO C CI E ED O IL LO LA LE GLI I UN UNA UNO DI DA DEL DELLA DELLE DEI DEGLI DELLO AL ALLA ALLE AI AGLI IN NEL NELLA NELLE NEI CON PER SU TRA FRA A CHE NON PIU MENO DOPO PRIMA ANCHE SOLO TUTTI TUTTE ELENCO ELENCA DAMMI MOSTRA DIMMI LISTA ATTESA PAZIENTE PAZIENTI SCHEDA SCHEDE NOME NOMI RICOVERO RICOVERI INDICATO INDICATA INDICATI PREVISTO PREVISTA PREVISTI INTERVENTO INTERVENTI ATTENDONO ASPETTANO ASPETTA ATTENDE DEVONO FARE FATTO MESE ANNO ANNI DR DOTT DOTTOR DOTTORE CHIRURGO CHIRURGHI OPERATORE PROGRAMMATO PROGRAMMATI PROGRAMMATE OPERATO OPERATI OPERATE ESEGUITO ESEGUITI URGENTE URGENTI SOSPESO SOSPESI STUDIO STUDI BOZZA BOZZE REGIME SSN LP LIBERA PROFESSIONE SOLVENTI CLASSE PRIORITA SCADUTA SCADUTE SCADUTI ETA OVER SOTTO SOPRA INSERITO INSERITI ENTRATO ENTRATI INGRESSO MODULO VISITA FUP FOLLOW UP ARCHIVIO".split(" "));
+  // Sigle equivalenti: la domanda "SVAo" trova anche "SVA" e "sostituzione valvolare aortica"
+  const SINONIMI_PROC = [
+    ["SVAO", "SVA", "AVR", /SOST\w*\s+(VALV\w*\s+)?AORT/],
+    ["SVM", "MVR", /SOST\w*\s+(VALV\w*\s+)?MITR/],
+    ["PLM", "MVP", /PLASTICA\s+(VALV\w*\s+)?MITR/],
+    ["PLT", "TVP", /PLASTICA\s+(VALV\w*\s+)?TRIC/],
+    ["CABG", "BPAC", "BYPASS", "BY PASS", /BY ?PASS/],
+    ["TAVI", "TAVR"],
+    ["BENTALL"],
+    ["REDO"],
+  ];
+  function lettoreProc(parole, tutteProc) {
+    const trovati = [];
+    parole.forEach((w) => {
+      const gr = SINONIMI_PROC.find((g) => g.some((x) => typeof x === "string" && x === w));
+      if (gr) { trovati.push({ etichetta: w, test: (p) => gr.some((x) => (typeof x === "string" ? new RegExp(`(^| |/|\\+)${x}( |/|\\+|$)`).test(p) : x.test(p))) }); return; }
+      if (w.length >= 2 && !PAROLE_VUOTE.has(w) && !/^\d+$/.test(w) && tutteProc.some((p) => (" " + p + " ").replace(/[\/+]/g, " ").includes(" " + w + " ")))
+        trovati.push({ etichetta: w, test: (p) => (" " + p + " ").replace(/[\/+]/g, " ").includes(" " + w + " ") });
+    });
+    return trovati;
+  }
+  // Mese di una data scritta a mano ("DICEMBRE", "metà dicembre 2026", "15/12/2026", "12/2026") o ISO
+  function meseAnno(v) {
+    const t = normQ(v); if (!t) return null;
+    let m = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(v)); if (m) return { m: +m[2], a: +m[1] };
+    const i = MESI_IT.findIndex((x) => t.includes(x)); const anno = /\b(20\d\d)\b/.exec(t);
+    if (i >= 0) return { m: i + 1, a: anno ? +anno[1] : 0 };
+    m = /\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/.exec(t); if (m) return { m: +m[2], a: +m[3] < 100 ? 2000 + +m[3] : +m[3] };
+    m = /\b(\d{1,2})\/(20\d\d)\b/.exec(t); if (m) return { m: +m[1], a: +m[2] };
+    return null;
+  }
+  function chiediLista(domanda) {
+    const q = normQ(domanda), parole = q.split(" ").filter(Boolean), ha = (re) => re.test(q);
+    const rows = wlRows(), filtri = [], letto = [];
+    const add = (desc, fn) => { letto.push(desc); filtri.push(fn); };
+    // Ambito: di base la lista d'attesa attiva (senza operati e FUP)
+    const vuoleOperati = ha(/\b(OPERAT|ESEGUIT|ARCHIVIO)/), vuoleFup = ha(/\b(FUP|FOLLOW)/), vuoleTutte = ha(/\bTUTTE LE SCHEDE\b|\bANCHE (GLI )?OPERATI\b/);
+    if (vuoleFup) add("pazienti in FUP", (a) => a._grp === "fup");
+    else if (vuoleOperati && !vuoleTutte) add("operati (archivio)", (a) => a._grp === "operati");
+    else if (!vuoleTutte) add("lista d'attesa (esclusi operati e FUP)", (a) => a._grp !== "operati" && a._grp !== "fup");
+    if (ha(/\bPROGRAMMAT/) && !vuoleOperati) add("già programmati", (a) => a._st.k === "programmato");
+    else if (ha(/\b(DA PROGRAMMARE|NON PROGRAMMAT|IN ATTESA DI PROGRAMMAZIONE)/)) add("da programmare", (a) => a._st.k === "attesa");
+    // Mese (+ anno facoltativo) e a quale data si riferisce
+    const iM = MESI_IT.findIndex((m) => parole.includes(m)), annoQ = (/\b(20\d\d)\b/.exec(q) || [])[1];
+    if (iM >= 0) {
+      const campi = ha(/\bPROGRAMMAT/) ? [["intervento programmato", (a) => a.dataProgrammata]] : ha(/\b(OPERAT|ESEGUIT)/) ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
+        : ha(/\b(INSERIT|MESSI IN LISTA|ENTRATI IN LISTA)/) ? [["inserimento in lista", (a) => a.inserito]] : ha(/\b(MODULO|VISITA)/) ? [["data del modulo", (a) => a.visita]]
+        : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]] : [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]];
+      const ok = (v) => { const x = meseAnno(v); return x && x.m === iM + 1 && (!annoQ || !x.a || x.a === +annoQ); };
+      add(`${campi[0][0]} a ${MESI_IT[iM].toLowerCase()}${annoQ ? " " + annoQ : ""}`, (a) => campi.some(([, f]) => ok(f(a))));
+    }
+    // Chirurgo: nomi dell'elenco chirurghi e quelli scritti nelle schede
+    const nomiChir = [...new Set([...(S.chirurghi || []), ...rows.map((a) => a.chirurgo)].map((c) => normQ(c)).filter(Boolean))];
+    const cognomiChir = new Set(nomiChir.map((c) => c.split(" ")[0]).filter((c) => c.length >= 3));
+    const chir = parole.filter((w) => cognomiChir.has(w));
+    if (chir.length) add(`chirurgo ${chir.join(" o ")}`, (a) => { const c = normQ(a.chirurgo); return chir.some((w) => (" " + c + " ").includes(" " + w + " ")); });
+    // Procedura
+    const tutteProc = [...new Set(rows.map((a) => normQ([a.procedura, a.procedura2].filter(Boolean).join(" "))).filter(Boolean))];
+    const proc = lettoreProc(parole.filter((w) => !chir.includes(w) && !MESI_IT.includes(w)), tutteProc);
+    if (proc.length) add(`procedura ${proc.map((p) => p.etichetta).join(" + ")}`, (a) => { const p = normQ([a.procedura, a.procedura2].filter(Boolean).join(" ")); return proc.every((x) => x.test(p)); });
+    // Regime, priorità e segni particolari
+    if (ha(/\b(LP|LIBERA PROFESSIONE|SOLVENT)/)) add("libera professione (LP)", (a) => a.regime === "SOLV");
+    else if (ha(/\bSSN\b/)) add("SSN", (a) => a.regime === "SSN");
+    if (ha(/REGIME DA CONFERMARE|SENZA REGIME/)) add("regime da confermare", (a) => !a.regime && !a.sospeso);
+    const cl = /\b(?:CLASSE|PRIORITA) ([A-D])\b/.exec(q); if (cl) add(`priorità ${cl[1]}`, (a) => a.classe === cl[1]);
+    if (ha(/\bURGENT/)) add("urgenti", (a) => !!a.urgente);
+    if (ha(/\bSOSPES/)) add("sospesi", (a) => !!a.sospeso);
+    if (ha(/\bSTUDI?O?\b/) && !ha(/\bSTUDIO MEDICO/)) add("in studio", (a) => !!a.studio);
+    if (ha(/\bBOZZ/)) add("schede in bozza", (a) => !!a.bozza);
+    if (ha(/\bSCADUT/)) { const t = ymd(today0()); add("scadenza superata", (a) => a._st.k === "attesa" && !a.fup && scadenza(a) < t); }
+    const over = /\b(?:OVER|PIU DI|OLTRE|SOPRA I?) ?(\d{2})\b/.exec(q), sotto = /\b(?:SOTTO I?|MENO DI|UNDER) ?(\d{2})\b/.exec(q);
+    if (over) add(`più di ${over[1]} anni`, (a) => a.nascita && eta(a.nascita) > +over[1]);
+    if (sotto) add(`meno di ${sotto[1]} anni`, (a) => a.nascita && eta(a.nascita) < +sotto[1]);
+    // Nessun criterio riconosciuto oltre all'ambito: meglio dirlo che rispondere a caso
+    const capito = letto.length > 1 || vuoleFup || vuoleOperati || ha(/\b(QUANTI|QUANTE)\b.*\b(PAZIENTI|SCHEDE)\b/) && parole.length <= 6;
+    if (!capito) return { capito: false, letto, lista: [] };
+    const lista = rows.filter((a) => filtri.every((f) => f(a))).sort(byName);
+    return { capito: true, letto, lista };
+  }
+  function rispostaChatHtml(r) {
+    if (!r.capito) return `<p>Non ho riconosciuto criteri in questa domanda. Posso cercare per <strong>mese</strong> (ricovero, ingresso, intervento programmato o eseguito, inserimento), <strong>chirurgo</strong>, <strong>procedura</strong> (sigla come nelle schede), <strong>stato</strong>, <strong>LP/SSN</strong>, <strong>priorità A–D</strong>, urgenti, sospesi, studi, bozze, FUP, scadute, età (es. «over 80»).</p>`;
+    const n = r.lista.length;
+    const voce = (a) => { const det = [a.procedura, a.chirurgo && "chir. " + a.chirurgo, a.ingresso ? "ingresso " + fmtNum(a.ingresso) : a.data_ric ? "ricovero " + a.data_ric : "", a._st.k !== "attesa" ? a._st.t : ""].filter(Boolean).map(esc).join(" · ");
+      return `<li>${S.role === "admin" ? `<button type="button" class="linklike" data-act="wl-edit" data-id="${esc(a.id)}">${esc(pazNome(a))}</button>` : `<strong>${esc(pazNome(a))}</strong>`}${det ? ` <span class="muted">· ${det}</span>` : ""}</li>`; };
+    return `<p><strong>${n} ${n === 1 ? "paziente" : "pazienti"}</strong></p><p class="muted chat-letto">Ho cercato: ${r.letto.map(esc).join(" · ")}</p>${n ? `<ol class="chat-elenco">${r.lista.map(voce).join("")}</ol>` : ""}`;
+  }
+  function chatHtml() {
+    const log = S.wlChat || [];
+    return `<details class="card chat-lista"${S.wlChatOpen ? " open" : ""}><summary><strong>Chiedi alla lista</strong> <span class="muted">· risposte calcolate su questo dispositivo</span></summary>
+      <div class="chat-log" id="wl-chat-log" aria-live="polite">${log.map((m) => `<div class="chat-msg ${m.chi}">${m.chi === "io" ? esc(m.testo) : m.html}</div>`).join("") || `<p class="muted" style="margin:0">Esempi: «Quanti pazienti hanno il ricovero a dicembre?» · «Quante schede del chirurgo ROSSI?» · «Quanti e quali pazienti attendono una SVAo?»</p>`}</div>
+      <form id="wl-chat" class="chat-form"><label for="wl-chat-q" class="sr-only">Domanda</label><input id="wl-chat-q" type="text" placeholder="Scrivi una domanda…" autocomplete="off"><button class="btn primary" type="submit">Chiedi</button>${log.length ? `<button class="btn ghost" type="button" data-act="chat-svuota">Svuota</button>` : ""}</form></details>`;
+  }
   // ---------- bozze: chirurgo ricavato dal medico (OP) e conferma in blocco ----------
   // "(OP)" = operatore: il medico indicato con (OP) è il chirurgo di riferimento, preso dall'elenco chirurghi (es. ROSSI (OP) → ROSSI M)
   // Il chirurgo è sempre uno dell'elenco chirurghi: nome dell'elenco che corrisponde a x (ROSSI, ROSSI M, ROSSI MARIO → ROSSI M), altrimenti ""
@@ -1664,6 +1774,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return `<div class="sec-head"><h2>Lista d'attesa e archivio</h2>${S.role === "admin" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${S.imgLimits ? `<button class="btn" data-act="wl-scan">Da foto della scheda</button>` : ""}<label class="btn" for="wl-file">Aggiungi da file…</label><input type="file" id="wl-file" accept=".docx,.json,.pdf,application/pdf,image/*" multiple hidden><button class="btn primary" data-act="wl-new">${S.wlGroup === "fup" ? "+ Aggiungi paziente FUP" : "+ Aggiungi paziente"}</button></div>` : ""}<button class="btn" data-act="wl-exp">Esporta</button>${window.Preventivi ? `<button class="btn" data-act="prev-open">Preventivi LP</button>` : ""}</div>
       ${S.role === "admin" && all.some((a) => a.bozza) ? `<div class="banner info"><p><strong>${all.filter((a) => a.bozza).length} schede in bozza.</strong> Puoi completare il chirurgo dal medico (OP) e confermare in un colpo quelle complete.</p><div class="loc-bar"><button class="btn small primary" data-act="wl-rivedi">Rivedi una per una</button><button class="btn small" data-act="wlf" data-f="bozze">Mostra solo le bozze</button><button class="btn small" data-act="wl-bozze">Gestisci bozze</button></div></div>` : ""}
       <div class="field"><label for="wl-q" class="sr-only">Cerca</label><input id="wl-q" type="search" placeholder="Cerca cognome, procedura, data…" value="${esc(S.wlQuery)}" autocomplete="off"></div>
+      ${chatHtml()}
       <div class="groups" role="tablist" aria-label="Fogli della lista">
         ${GRUPPI.map(([k, l]) => `<button role="tab" data-act="wlg" data-g="${k}" aria-selected="${S.wlGroup === k}">${l}<span>${gc[k]}</span></button>`).join("")}
       </div>
@@ -4140,6 +4251,15 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (e.target.id !== "wl-q") return;
     S.wlQuery = e.target.value; $("#wl-list").innerHTML = wlListHtml();
   });
+  $("#app").addEventListener("submit", (e) => {
+    if (e.target.id !== "wl-chat") return;
+    e.preventDefault();
+    const inp = $("#wl-chat-q"), d = inp.value.trim(); if (!d) return;
+    S.wlChat = [...(S.wlChat || []), { chi: "io", testo: d }, { chi: "app", html: rispostaChatHtml(chiediLista(d)) }].slice(-20);
+    S.wlChatOpen = true; e.target.closest(".chat-lista").outerHTML = chatHtml();
+    const log = $("#wl-chat-log"); if (log) log.scrollTop = log.scrollHeight; $("#wl-chat-q")?.focus();
+  });
+  $("#app").addEventListener("toggle", (e) => { if (e.target.classList?.contains("chat-lista")) S.wlChatOpen = e.target.open; }, true);
   $("#app").addEventListener("submit", async (e) => {
     if (e.target.id !== "f-chir") return;
     e.preventDefault();
@@ -4223,6 +4343,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "wk") { S.week = b.dataset.d === "0" ? 0 : S.week + Number(b.dataset.d); render(); }
       else if (act === "wlf") { S.wlFilter = b.dataset.f; if (S.wlFilter === "eseguito") S.wlSort = "data"; else if (S.wlSort === "data") S.wlSort = "priorita"; render(); }
       else if (act === "wls") { S.wlSort = b.dataset.s; render(); }
+      else if (act === "chat-svuota") { S.wlChat = []; b.closest(".chat-lista").outerHTML = chatHtml(); }
       else if (act === "wlg") { const prev = S.wlGroup; S.wlGroup = b.dataset.g; if (S.wlGroup === "operati") S.wlSort = "data"; else if (prev === "operati" && S.wlSort === "data") S.wlSort = "priorita"; render(); }
       else if (act === "wl-new") sheetAttesa(null, null, S.wlGroup === "fup");
       else if (act === "wl-bozze") sheetBozze();
