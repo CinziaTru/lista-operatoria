@@ -1662,7 +1662,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const nomiChir = [...new Set([...(S.chirurghi || []), ...rows.map((a) => a.chirurgo)].map((c) => normQ(c)).filter(Boolean))];
     const cognomiChir = new Set(nomiChir.map((c) => c.split(" ")[0]).filter((c) => c.length >= 3));
     const chir = parole.filter((w) => cognomiChir.has(w));
-    if (chir.length) add(`chirurgo ${chir.join(" o ")}`, (a) => { const c = normQ(a.chirurgo); return chir.some((w) => (" " + c + " ").includes(" " + w + " ")); });
+    // "a nome di" = chirurgo proponente (campo Medico proponente della scheda); nelle schede senza chirurgo si guarda il testo del medico proponente
+    if (chir.length) add(`chirurgo proponente ${chir.join(" o ")}`, (a) => { const c = normQ(a.chirurgo || a.medico); return chir.some((w) => (" " + c + " ").includes(" " + w + " ")); });
     // Procedura
     const tutteProc = [...new Set(rows.map((a) => normQ([a.procedura, a.procedura2].filter(Boolean).join(" "))).filter(Boolean))];
     const proc = lettoreProc(parole.filter((w) => !chir.includes(w) && !MESI_IT.includes(w)), tutteProc);
