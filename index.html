@@ -303,10 +303,16 @@ button.mslot { cursor: pointer; }
 .wl { display: grid; gap: 10px; }
 .contatore h3 { margin: 0 0 2px; }
 .cont-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.cont-grid.due { grid-template-columns: repeat(2, 1fr); }
+.cont-em { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.cont-em label { font-weight: 700; }
+.cont-em input { width: 100%; text-align: center; font-size: 1.1rem; }
+.cont-em b { text-align: center; font-size: 1.3rem; }
 .cont-box { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--accent-soft); text-align: center; }
 .cont-box b { font-size: 1.8rem; line-height: 1.1; color: var(--accent); }
 .cont-box span { font-weight: 700; font-size: var(--fs-sm); }
-.cont-box small { font-size: 12px; color: var(--muted, inherit); }
+.cont-box small { font-size: 12px; color: var(--muted); }
+.cont-box .cont-di { color: var(--accent); font-weight: 600; }
 .chat-lista summary { cursor: pointer; }
 .chat-log { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; margin: 12px 0; }
 .chat-msg { padding: 10px 12px; border-radius: var(--r); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
@@ -1328,7 +1334,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return `<article class="slot${p?.cchped ? " slot-cchped" : ""}${changed ? " changed" : ""}${p?.bozza ? " draft" : ""}${sl.lp ? " slot-lp" : sl.extra ? " slot-ssn" : ""}">
       <div class="time"><b class="${sl.ora.length > 5 ? "long" : ""}">${sl.ora}</b><span>${sl.label}</span></div>
       <div class="main">${p?.cchped ? `<div class="row1"><span class="paz">${CCHPED}</span><span class="pill cchped">Cardiochirurgia pediatrica</span></div>` : p ? `
-        <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}</div>
+        <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}${p.escludi ? `<span class="pill mark">Escluso dal conteggio</span>` : ""}</div>
         ${pazMeta(p) ? `<div class="meta">${esc(pazMeta(p))}</div>` : ""}
         <div class="proc">${p.sala ? `<span class="pill sala">Sala ${esc(p.sala)}</span> ` : ""}${esc(p.procedura || "Procedura da definire")}${accVis(p.accesso) ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
         <div class="meta">${chirList(p).some(Boolean) ? chirList(p).map((n, i) => (n ? `${ROMANI[i]} chirurgo: <strong>${esc(n)}</strong>` : "")).filter(Boolean).join(" · ") : "Chirurghi da assegnare"}${p.note ? ` · ${esc(p.note)}` : ""}</div>`
@@ -1484,19 +1490,42 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   const calVista = (v) => `<div class="seg seg-sm" role="group" aria-label="Vista"><label><input type="radio" name="calv" value="week" data-act="calv" ${v === "week" ? "checked" : ""}><span>Settimana</span></label><label><input type="radio" name="calv" value="month" data-act="calv" ${v === "month" ? "checked" : ""}><span>Mese</span></label></div>`;
   const weekStartOf = (d) => { const x = parse(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  // Contatore degli interventi "Terminato" da inizio settimana, mese e anno fino a oggi (solo a schermo, mai nei PDF)
-  function contaTerminati(dal) {
-    const t = ymd(today0()); let n = 0;
-    Object.keys(S.esecuzione || {}).forEach((d) => { if (d < dal || d > t) return; Object.keys(S.esecuzione[d] || {}).forEach((k) => { if (statoSlot(d, k) === "concluso") n++; }); });
+  // Contatore degli interventi "Terminato" (solo a schermo, mai nei PDF): esclusi CCH PED e gli slot con "Escludi da conteggio".
+  // Le procedure in emergenza fuori programma (notte/festivi) sono un numero per settimana (config/emergenze, chiave = lunedì) e si sommano ai totali.
+  const minData = (a, b) => (a < b ? a : b);
+  function contaTerminati(dal, al) {
+    let n = 0;
+    Object.keys(S.esecuzione || {}).forEach((d) => { if (d < dal || d > al) return; Object.keys(S.esecuzione[d] || {}).forEach((k) => { if (statoSlot(d, k) === "concluso" && !S.programma[d]?.slots?.[k]?.escludi) n++; }); });
     return n;
   }
-  function contatoreHtml() {
-    const t = today0(), oggi = fmtDay(ymd(t), { day: "numeric", month: "long" });
-    const voci = [["Settimana", ymd(weekStart(0)), "da lunedì"], ["Mese", ymd(new Date(t.getFullYear(), t.getMonth(), 1)), "dal 1°"], ["Anno", `${t.getFullYear()}-01-01`, "dal 1° gennaio"]];
-    return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">Conteggio aggiornato a oggi, ${oggi}</p>
-      <div class="cont-grid">${voci.map(([l, dal, sub]) => `<div class="cont-box"><b>${contaTerminati(dal)}</b><span>${l}</span><small>${sub}</small></div>`).join("")}</div></section>`;
+  const contaEmergenze = (dal, al) => Object.entries(S.emergenze || {}).reduce((n, [lun, v]) => n + (lun >= dal && lun <= al ? +v || 0 : 0), 0);
+  function contaPeriodo(dal, al) { const t = minData(al, ymd(today0())); if (t < dal) return { tot: 0, em: 0 }; const em = contaEmergenze(dal, t); return { tot: contaTerminati(dal, t) + em, em }; }
+  function contatoreHtml(vista) {
+    const t = ymd(today0()), box = (l, sub, c) => `<div class="cont-box"><b>${c.tot}</b><span>${l}</span><small>${sub}</small>${c.em ? `<small class="cont-di">di cui ${c.em} in emergenza</small>` : ""}</div>`;
+    let voci, emerg = "", fine;
+    if (vista === "week") {
+      const lun = weekStart(S.week), dom = addDays(lun, 6), l = ymd(lun); fine = ymd(dom);
+      const m1 = ymd(new Date(dom.getFullYear(), dom.getMonth(), 1)), a1 = `${dom.getFullYear()}-01-01`, nomeM = dom.toLocaleDateString("it-IT", { month: "long" });
+      voci = [box("Settimana", `${fmtDay(l, { day: "numeric", month: "short" })} – ${fmtDay(fine, { day: "numeric", month: "short" })}`, contaPeriodo(l, fine)),
+        box(`Da inizio ${nomeM}`, "dal 1° del mese", contaPeriodo(m1, fine)), box(`Da inizio ${dom.getFullYear()}`, "dal 1° gennaio", contaPeriodo(a1, fine))];
+      const v = S.emergenze?.[l] || "";
+      emerg = l > t ? "" : `<div class="cont-em"><label for="em-sett">Procedure in emergenza fuori programma <span class="opt">(notte o festivi, questa settimana)</span></label>
+        ${S.role === "admin" ? `<input id="em-sett" type="number" min="0" step="1" inputmode="numeric" value="${esc(v)}" data-em="${l}" placeholder="0">` : `<b id="em-sett">${+v || 0}</b>`}</div>`;
+    } else {
+      const m0 = monthStart(S.monthOff), m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 0); fine = ymd(m1);
+      voci = [box("Mese", m0.toLocaleDateString("it-IT", { month: "long", year: "numeric" }), contaPeriodo(ymd(m0), fine)), box(`Da inizio ${m0.getFullYear()}`, "dal 1° gennaio", contaPeriodo(`${m0.getFullYear()}-01-01`, fine))];
+    }
+    const nota = fine >= t ? `Conteggio aggiornato a oggi, ${fmtDay(t, { day: "numeric", month: "long" })}` : `Conteggio fino al ${fmtNum(fine)}`;
+    return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">${nota}</p>
+      <div class="cont-grid${voci.length === 2 ? " due" : ""}">${voci.join("")}</div>${emerg}</section>`;
   }
-  const viewCal = () => (S.cal === "month" ? viewMese() + contatoreHtml() : viewSettimana() + contatoreHtml());
+  async function salvaEmergenze(lun, val) {
+    const n = val === "" ? 0 : Math.max(0, Math.floor(+val || 0)), sett = { ...(S.emergenze || {}) };
+    if (n) sett[lun] = n; else delete sett[lun];
+    await S.db.doc("config/emergenze").set({ settimane: sett, updatedAt: Date.now(), updatedBy: S.uid });
+    toast(n ? `Emergenze della settimana: ${n}` : "Emergenze della settimana azzerate");
+  }
+  const viewCal = () => (S.cal === "month" ? viewMese() + contatoreHtml("month") : viewSettimana() + contatoreHtml("week"));
 
   // Stato del paziente in lista: deriva dalla seduta collegata; "eseguito" senza seduta = dato storico inserito a mano
   const WL_FILTRI = [["attesa", "Da programmare"], ["programmato", "Programmati"], ["eseguito", "Eseguiti"], ["bozze", "Bozze"], ["tutti", "Tutti"]];
@@ -2851,7 +2880,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const conn = SY.peer.connect(a.ruolo === "pc" ? id.idTel : id.idPc, { reliable: true, serialization: "binary" });
     syGestisci(conn, id, true);
   }
-  const SY_NOMI = { programma: "programma delle sale", esecuzione: "dati degli interventi", config: "elenco chirurghi" };
+  const SY_NOMI = { programma: "programma delle sale", esecuzione: "dati degli interventi", config: "impostazioni (chirurghi, letti, emergenze)" };
   const syNomeDoc = (c) => (c.dato?.cognome ? `${c.dato.cognome} ${c.dato.nome || ""}`.trim() : SY_NOMI[c.p.split("/")[0]] || c.p.split("/")[0]);
   const syTestoEsito = (e) => {
     const parti = [e.nuovi && `${e.nuovi} nuovi`, e.aggiornati && `${e.aggiornati} aggiornati`, e.cancellati && `${e.cancellati} cancellati`].filter(Boolean);
@@ -3229,6 +3258,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </fieldset>
       <div class="field"><label for="note">Note <span class="opt">(compaiono nel riepilogo del giorno)</span></label><textarea id="note" name="note">${esc(p.note)}</textarea>
         <div class="note-sugg" id="p-note-sugg" hidden></div></div>
+      <label class="check"><input type="checkbox" name="escludi" ${p.escludi ? "checked" : ""}> Escludi da conteggio <span class="opt">(procedura in sala che non conta come nuovo intervento)</span></label>
       ${S.programma[date]?.slots?.[k] ? `<div class="prog-pan" id="sp-pan" hidden><strong>Sposta in un'altra seduta</strong>
         ${campoData("sp_data", "Nuova seduta", "", false, true)}
         <div class="field"><label for="sp-slot">Slot</label><select id="sp-slot"><option value="">Scegli prima la seduta</option></select></div>
@@ -3261,7 +3291,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
       const prima = daLista && altrove(attesaId);
       if (prima && S.programma[prima.dataProgrammata]?.slots?.[prima.slot]?.attesaId === attesaId) await saveSlot(prima.dataProgrammata, prima.slot, null);
-      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza, ...(fd.get("sala") ? { sala: fd.get("sala") } : {}) });
+      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza, ...(fd.get("sala") ? { sala: fd.get("sala") } : {}), ...(fd.get("escludi") ? { escludi: true } : {}) });
       toast((bozza ? "Bozza salvata" : "Intervento confermato") + (daLista ? (prima ? ` · spostato dal ${fmtNum(prima.dataProgrammata)}` : "") : " · scheda creata in lista d'attesa"));
     }, (form, check) => {
       form.addEventListener("change", (e) => {
@@ -4277,6 +4307,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     S.wlChatOpen = true; e.target.closest(".chat-lista").outerHTML = chatHtml();
     const log = $("#wl-chat-log"); if (log) log.scrollTop = log.scrollHeight; $("#wl-chat-q")?.focus();
   });
+  $("#app").addEventListener("change", (e) => { if (e.target.dataset?.em) salvaEmergenze(e.target.dataset.em, e.target.value).catch((err) => toast(writeError(err))); });
   $("#app").addEventListener("toggle", (e) => { if (e.target.classList?.contains("chat-lista")) S.wlChatOpen = e.target.open; }, true);
   $("#app").addEventListener("submit", async (e) => {
     if (e.target.id !== "f-chir") return;
@@ -4440,6 +4471,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); S.lettiPronti = true; if (S.ready) render(); allineaPresto(); });
     db.collection("storico").onSnapshot((s) => { S.storico = toMap(s); S.stoPronto = true; if (S.ready && S.tab === "letti") render(); allineaPresto(); });
     db.doc("config/letti").onSnapshot((d) => { S.cfgLetti = d.exists ? d.data() : {}; if (S.ready && S.tab === "letti") render(); });
+    db.doc("config/emergenze").onSnapshot((d) => { S.emergenze = (d.exists ? d.data() : {}).settimane || {}; if (S.ready && S.tab === "settimana" && document.activeElement?.id !== "em-sett") render(); });
     ["programma", "esecuzione", "attesa"].forEach((k) => db.collection(k).onSnapshot((s) => {
       S[k] = toMap(s);
       if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); } }
