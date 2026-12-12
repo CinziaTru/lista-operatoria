@@ -315,16 +315,20 @@ button.mslot { cursor: pointer; }
 .cont-box span { font-weight: 700; font-size: var(--fs-sm); }
 .cont-box small { font-size: 12px; color: var(--muted); }
 .cont-box .cont-di { color: var(--accent); font-weight: 600; }
-.chat-lista summary { cursor: pointer; }
-.chat-log { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; margin: 12px 0; }
-.chat-msg { padding: 10px 12px; border-radius: var(--r); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
-.chat-msg p { margin: 0 0 4px; }
-.chat-msg.io { background: var(--accent-soft); justify-self: end; max-width: 85%; }
-.chat-msg.app { border: 1px solid var(--line); }
-.chat-letto { font-size: 12px; }
-.chat-elenco { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 4px; }
-.chat-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
-.chat-form input { min-width: 0; }
+.filtri-lista summary { cursor: pointer; }
+.fil-grid { display: grid; gap: 10px; margin-top: 12px; }
+.fil-grid .field { margin: 0; min-width: 0; }
+.fil-grid select, .fil-grid input { width: 100%; min-width: 0; }
+.fil-riga { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fil-segni { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.fil-segni legend { font-weight: 700; font-size: var(--fs-sm); padding: 0 6px; }
+.fil-grid [data-act="fil-azzera"] { justify-self: start; }
+
+.fil-conta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0 0; padding: 8px 12px; background: var(--accent-soft); border-radius: var(--r); }
+.fil-conta b { font-size: 1.15rem; color: var(--accent); }
+#wl-fres { scroll-margin-top: 140px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fil-tot { margin: 0 0 6px; font-size: var(--fs-base); }
+.fil-elenco { margin: 0; padding-left: 22px; display: grid; gap: 4px; font-size: var(--fs-sm); }
 .linklike { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }
 .wl-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; text-align: left; width: 100%; font: inherit; color: inherit; }
 button.wl-item:hover { border-color: var(--accent); }
@@ -1303,7 +1307,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return;
     }
     if (S.tab === "attesa" && document.activeElement?.id === "wl-q" && $("#wl-list")) { $("#wl-list").innerHTML = wlListHtml(); return; }
-    if (S.tab === "attesa" && document.activeElement?.id === "wl-chat-q" && $("#wl-list")) { $("#wl-list").innerHTML = wlListHtml(); return; }
+    if (S.tab === "attesa" && document.activeElement?.closest?.("#wl-filtri") && $("#wl-list")) { $("#wl-list").innerHTML = wlListHtml(); $("#wl-fres").innerHTML = risultatiFiltriHtml(); return; }
     app.innerHTML = { oggi: viewOggi, settimana: viewCal, attesa: viewAttesa, letti: viewLetti, info: viewInfo }[S.tab]();
     fillNames();
   }
@@ -1614,32 +1618,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </${tag}>`;
     }).join("")}</div>`;
   }
-  // ---------- Chiedi alla lista: domande in italiano, risposta calcolata sul dispositivo (nessun dato esce) ----------
-  // Capisce: mese (ricovero, ingresso, intervento programmato/eseguito, inserimento, modulo), chirurgo, procedura, stato, regime, priorità, urgenti, sospesi, studi, bozze, FUP, scadute, età.
-  // Ogni risposta dice come ha letto la domanda, così si può controllare.
+  // ---------- Conta e filtra: filtri a scelta sulla lista d'attesa, calcolati sul dispositivo (nessun dato esce) ----------
   const MESI_IT = ["GENNAIO", "FEBBRAIO", "MARZO", "APRILE", "MAGGIO", "GIUGNO", "LUGLIO", "AGOSTO", "SETTEMBRE", "OTTOBRE", "NOVEMBRE", "DICEMBRE"];
   const normQ = (s) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9/+ ]/g, " ").replace(/\s+/g, " ").trim();
-  const PAROLE_VUOTE = new Set("QUANTI QUANTE QUALI QUALE CHI COSA SONO SONO HA HANNO C CI E ED O IL LO LA LE GLI I UN UNA UNO DI DA DEL DELLA DELLE DEI DEGLI DELLO AL ALLA ALLE AI AGLI IN NEL NELLA NELLE NEI CON PER SU TRA FRA A CHE NON PIU MENO DOPO PRIMA ANCHE SOLO TUTTI TUTTE ELENCO ELENCA DAMMI MOSTRA DIMMI LISTA ATTESA PAZIENTE PAZIENTI SCHEDA SCHEDE NOME NOMI RICOVERO RICOVERI INDICATO INDICATA INDICATI PREVISTO PREVISTA PREVISTI INTERVENTO INTERVENTI ATTENDONO ASPETTANO ASPETTA ATTENDE DEVONO FARE FATTO MESE ANNO ANNI DR DOTT DOTTOR DOTTORE CHIRURGO CHIRURGHI OPERATORE PROGRAMMATO PROGRAMMATI PROGRAMMATE OPERATO OPERATI OPERATE ESEGUITO ESEGUITI URGENTE URGENTI SOSPESO SOSPESI STUDIO STUDI BOZZA BOZZE REGIME SSN LP LIBERA PROFESSIONE SOLVENTI CLASSE PRIORITA SCADUTA SCADUTE SCADUTI ETA OVER SOTTO SOPRA INSERITO INSERITI ENTRATO ENTRATI INGRESSO MODULO VISITA FUP FOLLOW UP ARCHIVIO".split(" "));
-  // Sigle equivalenti: la domanda "SVAo" trova anche "SVA" e "sostituzione valvolare aortica"
+  // Sigle equivalenti: "SVAo" trova anche "SVA" e "sostituzione valvolare aortica"
   const SINONIMI_PROC = [
     ["SVAO", "SVA", "AVR", /SOST\w*\s+(VALV\w*\s+)?AORT/],
     ["SVM", "MVR", /SOST\w*\s+(VALV\w*\s+)?MITR/],
     ["PLM", "MVP", /PLASTICA\s+(VALV\w*\s+)?MITR/],
     ["PLT", "TVP", /PLASTICA\s+(VALV\w*\s+)?TRIC/],
-    ["CABG", "BPAC", "BYPASS", "BY PASS", /BY ?PASS/],
+    ["CABG", "BPAC", "BYPASS", /BY ?PASS/],
     ["TAVI", "TAVR"],
     ["BENTALL"],
     ["REDO"],
   ];
-  function lettoreProc(parole, tutteProc) {
-    const trovati = [];
-    parole.forEach((w) => {
-      const gr = SINONIMI_PROC.find((g) => g.some((x) => typeof x === "string" && x === w));
-      if (gr) { trovati.push({ etichetta: w, test: (p) => gr.some((x) => (typeof x === "string" ? new RegExp(`(^| |/|\\+)${x}( |/|\\+|$)`).test(p) : x.test(p))) }); return; }
-      if (w.length >= 2 && !PAROLE_VUOTE.has(w) && !/^\d+$/.test(w) && tutteProc.some((p) => (" " + p + " ").replace(/[\/+]/g, " ").includes(" " + w + " ")))
-        trovati.push({ etichetta: w, test: (p) => (" " + p + " ").replace(/[\/+]/g, " ").includes(" " + w + " ") });
-    });
-    return trovati;
+  const parolaIn = (x, p) => new RegExp(`(^| |/|\\+)${x}( |/|\\+|$)`).test(p);
+  // Procedura cercata: più sigle separate da spazio o "+" devono esserci tutte; una sigla nota vale con i suoi sinonimi, altrimenti basta che il testo compaia
+  function procCorrisponde(cercata, a) {
+    const p = normQ([a.procedura, a.procedura2].filter(Boolean).join(" ")), pezzi = normQ(cercata).split(/[ +]+/).filter(Boolean);
+    return pezzi.every((w) => { const gr = SINONIMI_PROC.find((g) => g.some((x) => typeof x === "string" && x === w));
+      return gr ? gr.some((x) => (typeof x === "string" ? parolaIn(x, p) : x.test(p))) : p.includes(w); });
   }
   // Mese di una data scritta a mano ("DICEMBRE", "metà dicembre 2026", "15/12/2026", "12/2026") o ISO
   function meseAnno(v) {
@@ -1651,93 +1649,58 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     m = /\b(\d{1,2})\/(20\d\d)\b/.exec(t); if (m) return { m: +m[1], a: +m[2] };
     return null;
   }
-  // Errori di battitura: una parola lunga quasi uguale a una parola chiave viene letta come quella (es. PRAGAMMATI → PROGRAMMATI)
-  const PAROLE_CHIAVE = [...MESI_IT, "PROGRAMMATO", "PROGRAMMATI", "PROGRAMMATE", "PROGRAMMATA", "PROGRAMMARE", "PROGRAMMAZIONE", "OPERATO", "OPERATI", "OPERATE", "ESEGUITO", "ESEGUITI",
-    "URGENTE", "URGENTI", "SOSPESO", "SOSPESI", "INSERITO", "INSERITI", "INGRESSO", "RICOVERO", "PRIORITA", "SCADUTE", "SCADUTI", "ANCORA", "PAZIENTI", "PAZIENTE", "INTERVENTO", "INTERVENTI", "RICOVERI", "INGRESSI", "PROFESSIONE", "SCHEDE", "PREVISTO", "PREVISTI", "INDICATO", "INDICATI"];
-  function distanza(a, b) {
-    if (Math.abs(a.length - b.length) > 2) return 9;
-    let r = Array.from({ length: b.length + 1 }, (_, j) => j);
-    for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(r[j] + 1, n[j - 1] + 1, r[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); r = n; }
-    return r[b.length];
+  const F_STATI = [["lista", "Lista d'attesa (tutti non operati)"], ["attesa", "Da programmare"], ["programmato", "Già programmati"], ["operati", "Operati"], ["fup", "FUP"], ["tutte", "Tutte le schede"]];
+  const F_DATE = [["ric", "Ricovero previsto o ingresso", (a) => [a.data_ric, a.ingresso]], ["prog", "Intervento programmato", (a) => [a.dataProgrammata]],
+    ["ese", "Intervento eseguito", (a) => [a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]], ["ins", "Inserimento in lista", (a) => [a.inserito]]];
+  const F_SEGNI = [["urgente", "Urgenti", (a) => !!a.urgente], ["sospeso", "Sospesi", (a) => !!a.sospeso], ["studio", "Studi", (a) => !!a.studio], ["bozza", "Bozze", (a) => !!a.bozza],
+    ["scadute", "Scadute", (a) => a._st.k === "attesa" && !a.fup && scadenza(a) < ymd(today0())]];
+  const F_VUOTI = { stato: "lista", mese: "", anno: "", data: "ric", chir: "", proc: "", regime: "", classe: "", eta: "", segni: [] };
+  const filtri = () => (S.wlF ||= { ...F_VUOTI, segni: [] });
+  function filtraLista(f) {
+    const ok = {
+      stato: (a) => ({ lista: a._grp !== "operati" && a._grp !== "fup", attesa: a._grp !== "operati" && a._grp !== "fup" && a._st.k === "attesa", programmato: a._grp !== "fup" && a._st.k === "programmato",
+        operati: a._grp === "operati", fup: a._grp === "fup", tutte: true }[f.stato]),
+      mese: (a) => !f.mese || F_DATE.find((d) => d[0] === f.data)[2](a).some((v) => { const x = meseAnno(v); return x && x.m === +f.mese && (!f.anno || !x.a || x.a === +f.anno); }),
+      chir: (a) => !f.chir || normQ(a.chirurgo || a.medico).split(" ").includes(normQ(f.chir).split(" ")[0]),
+      proc: (a) => !f.proc.trim() || procCorrisponde(f.proc, a),
+      regime: (a) => !f.regime || (f.regime === "da" ? !a.regime && !a.sospeso : a.regime === f.regime),
+      classe: (a) => !f.classe || a.classe === f.classe,
+      eta: (a) => !f.eta || (a.nascita && eta(a.nascita) >= +f.eta),
+      segni: (a) => f.segni.every((k) => F_SEGNI.find((s) => s[0] === k)[2](a)),
+    };
+    return wlRows().filter((a) => Object.values(ok).every((fn) => fn(a))).sort(byName);
   }
-  const correggi = (w, protette) => { if (w.length < 6 || protette.has(w) || PAROLE_CHIAVE.includes(w)) return w;
-    let best = w, d0 = w.length >= 9 ? 3 : 2; PAROLE_CHIAVE.forEach((k) => { const d = distanza(w, k); if (d < d0) { d0 = d; best = k; } }); return best; };
-  function chiediLista(domanda) {
-    const grezza = normQ(domanda), righe0 = wlRows();
-    // Parole da non correggere: cognomi dei chirurghi e sigle/parole delle procedure presenti nelle schede
-    const protette = new Set([...(S.chirurghi || []), ...righe0.map((a) => a.chirurgo), ...righe0.map((a) => [a.procedura, a.procedura2].join(" "))].join(" ").split(/\s+/).map(normQ).filter(Boolean));
-    const corrette = grezza.split(" ").filter(Boolean).map((w) => correggi(w, protette));
-    const q = corrette.join(" "), parole = corrette, ha = (re) => re.test(q);
-    // Negazioni: "NON (ancora) programmati", "ancora da programmare", "senza data"
-    const nega = (rad) => new RegExp(`\\bNON (\\w+ ){0,3}${rad}|\\bANCORA DA ${rad}|\\bDA ${rad}`).test(q);
-    const nonProg = nega("PROGRAMM") || ha(/IN ATTESA DI PROGRAMMAZIONE|SENZA DATA/), siProg = !nonProg && ha(/\bPROGRAMMAT/);
-    const nonOper = nega("(OPERAT|ESEGUIT)"), siOper = !nonOper && ha(/\b(OPERAT|ESEGUIT|ARCHIVIO)/);
-    const rows = righe0, filtri = [], letto = [];
-    const add = (desc, fn) => { letto.push(desc); filtri.push(fn); };
-    // Ambito: di base la lista d'attesa attiva (senza operati e FUP)
-    const vuoleOperati = siOper, vuoleFup = ha(/\b(FUP|FOLLOW)/), vuoleTutte = ha(/\bTUTTE LE SCHEDE\b|\bANCHE (GLI )?OPERATI\b/);
-    if (vuoleFup) add("pazienti in FUP", (a) => a._grp === "fup");
-    else if (vuoleOperati && !vuoleTutte) add("operati (archivio)", (a) => a._grp === "operati");
-    else if (!vuoleTutte) add("lista d'attesa (esclusi operati e FUP)", (a) => a._grp !== "operati" && a._grp !== "fup");
-    if (siProg && !vuoleOperati) add("già programmati", (a) => a._st.k === "programmato");
-    else if (nonProg) add("non ancora programmati", (a) => a._st.k === "attesa");
-    // Mese (+ anno facoltativo) e a quale data si riferisce
-    const iM = MESI_IT.findIndex((m) => parole.includes(m)), annoQ = (/\b(20\d\d)\b/.exec(q) || [])[1];
-    if (iM >= 0) {
-      // Di base il mese è quello del ricovero previsto. Vale la data dell'intervento solo se "programmati/operati/intervento" sta subito prima del mese
-      // (es. "programmati a gennaio", "operati in novembre"); "dovevano essere / previsti / sarebbero a dicembre" o "ricovero" = ricovero previsto.
-      const mese = MESI_IT[iM], vicino = (rad) => new RegExp(`\\b${rad}\\w* (\\w+ ){0,2}${mese}`).test(q);
-      const ricov = ha(/\b(RICOVER|DOVEVAN|DOVREBBER|SAREBBER|PREVIST|INDICAT|ATTESI|ATTESE)/), suProg = siProg && !ricov && vicino("(PROGRAMMAT|INTERVENT)"), suOper = siOper && !ricov && vicino("(OPERAT|ESEGUIT|INTERVENT)");
-      const campi = ricov ? [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]] : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]]
-        : suProg ? [["intervento programmato", (a) => a.dataProgrammata]] : suOper ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
-        : ha(/\b(INSERIT|MESSI IN LISTA|ENTRATI IN LISTA)/) ? [["inserimento in lista", (a) => a.inserito]] : ha(/\b(MODULO|VISITA)/) ? [["data del modulo", (a) => a.visita]]
-        : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]] : [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]];
-      const ok = (v) => { const x = meseAnno(v); return x && x.m === iM + 1 && (!annoQ || !x.a || x.a === +annoQ); };
-      add(`${campi[0][0]} a ${MESI_IT[iM].toLowerCase()}${annoQ ? " " + annoQ : ""}`, (a) => campi.some(([, f]) => ok(f(a))));
-    }
-    // Chirurgo: nomi dell'elenco chirurghi e quelli scritti nelle schede
-    const nomiChir = [...new Set([...(S.chirurghi || []), ...rows.map((a) => a.chirurgo)].map((c) => normQ(c)).filter(Boolean))];
-    const cognomiChir = new Set(nomiChir.map((c) => c.split(" ")[0]).filter((c) => c.length >= 3));
-    const chir = parole.filter((w) => cognomiChir.has(w));
-    // "a nome di" = chirurgo proponente (campo Medico proponente della scheda); nelle schede senza chirurgo si guarda il testo del medico proponente
-    if (chir.length) add(`chirurgo proponente ${chir.join(" o ")}`, (a) => { const c = normQ(a.chirurgo || a.medico); return chir.some((w) => (" " + c + " ").includes(" " + w + " ")); });
-    // Procedura
-    const tutteProc = [...new Set(rows.map((a) => normQ([a.procedura, a.procedura2].filter(Boolean).join(" "))).filter(Boolean))];
-    const proc = lettoreProc(parole.filter((w) => !chir.includes(w) && !MESI_IT.includes(w)), tutteProc);
-    if (proc.length) add(`procedura ${proc.map((p) => p.etichetta).join(" + ")}`, (a) => { const p = normQ([a.procedura, a.procedura2].filter(Boolean).join(" ")); return proc.every((x) => x.test(p)); });
-    // Regime, priorità e segni particolari
-    if (ha(/\b(LP|LIBERA PROFESSIONE|SOLVENT)/)) add("libera professione (LP)", (a) => a.regime === "SOLV");
-    else if (ha(/\bSSN\b/)) add("SSN", (a) => a.regime === "SSN");
-    if (ha(/REGIME DA CONFERMARE|SENZA REGIME/)) add("regime da confermare", (a) => !a.regime && !a.sospeso);
-    const cl = /\b(?:CLASSE|PRIORITA) ([A-D])\b/.exec(q); if (cl) add(`priorità ${cl[1]}`, (a) => a.classe === cl[1]);
-    if (ha(/\bURGENT/)) add("urgenti", (a) => !!a.urgente);
-    if (ha(/\bSOSPES/)) add("sospesi", (a) => !!a.sospeso);
-    if (ha(/\bSTUDI?O?\b/) && !ha(/\bSTUDIO MEDICO/)) add("in studio", (a) => !!a.studio);
-    if (ha(/\bBOZZ/)) add("schede in bozza", (a) => !!a.bozza);
-    if (ha(/\bSCADUT/)) { const t = ymd(today0()); add("scadenza superata", (a) => a._st.k === "attesa" && !a.fup && scadenza(a) < t); }
-    const over = /\b(?:OVER|PIU DI|OLTRE|SOPRA I?) ?(\d{2})\b/.exec(q), sotto = /\b(?:SOTTO I?|MENO DI|UNDER) ?(\d{2})\b/.exec(q);
-    if (over) add(`più di ${over[1]} anni`, (a) => a.nascita && eta(a.nascita) > +over[1]);
-    if (sotto) add(`meno di ${sotto[1]} anni`, (a) => a.nascita && eta(a.nascita) < +sotto[1]);
-    // Nessun criterio riconosciuto oltre all'ambito: meglio dirlo che rispondere a caso
-    const capito = letto.length > 1 || vuoleFup || vuoleOperati || ha(/\b(QUANTI|QUANTE)\b.*\b(PAZIENTI|SCHEDE)\b/) && parole.length <= 6;
-    if (!capito) return { capito: false, letto, lista: [] };
-    const lista = rows.filter((a) => filtri.every((f) => f(a))).sort(byName);
-    const corr = grezza.split(" ").filter(Boolean).map((w, i) => (w !== corrette[i] ? `${w} → ${corrette[i]}` : "")).filter(Boolean);
-    if (corr.length) letto.push(`letto come: ${corr.join(", ").toLowerCase()}`);
-    return { capito: true, letto, lista };
-  }
-  function rispostaChatHtml(r) {
-    if (!r.capito) return `<p>Non ho riconosciuto criteri in questa domanda. Posso cercare per <strong>mese</strong> (ricovero, ingresso, intervento programmato o eseguito, inserimento), <strong>chirurgo</strong>, <strong>procedura</strong> (sigla come nelle schede), <strong>stato</strong>, <strong>LP/SSN</strong>, <strong>priorità A–D</strong>, urgenti, sospesi, studi, bozze, FUP, scadute, età (es. «over 80»).</p>`;
-    const n = r.lista.length;
+  function risultatiFiltriHtml() {
+    const f = filtri(), lista = filtraLista(f), n = lista.length;
     const voce = (a) => { const det = [a.procedura, a.chirurgo && "chir. " + a.chirurgo, a.ingresso ? "ingresso " + fmtNum(a.ingresso) : a.data_ric ? "ricovero " + a.data_ric : "", a._st.k !== "attesa" ? a._st.t : ""].filter(Boolean).map(esc).join(" · ");
       return `<li>${S.role === "admin" ? `<button type="button" class="linklike" data-act="wl-edit" data-id="${esc(a.id)}">${esc(pazNome(a))}</button>` : `<strong>${esc(pazNome(a))}</strong>`}${det ? ` <span class="muted">· ${det}</span>` : ""}</li>`; };
-    return `<p><strong>${n} ${n === 1 ? "paziente" : "pazienti"}</strong></p><p class="muted chat-letto">Ho cercato: ${r.letto.map(esc).join(" · ")}</p>${n ? `<ol class="chat-elenco">${r.lista.map(voce).join("")}</ol>` : ""}`;
+    const c = $("#wl-fcount"); if (c) c.textContent = `${n} ${n === 1 ? "paziente" : "pazienti"}`;
+    return `<p class="fil-tot"><strong>${n} ${n === 1 ? "paziente" : "pazienti"}</strong></p>${n ? `<ol class="fil-elenco">${lista.map(voce).join("")}</ol>` : ""}`;
   }
-  function chatHtml() {
-    const log = S.wlChat || [];
-    return `<details class="card chat-lista"${S.wlChatOpen ? " open" : ""}><summary><strong>Chiedi alla lista</strong> <span class="muted">· risposte calcolate su questo dispositivo</span></summary>
-      <div class="chat-log" id="wl-chat-log" aria-live="polite">${log.map((m) => `<div class="chat-msg ${m.chi}">${m.chi === "io" ? esc(m.testo) : m.html}</div>`).join("") || `<p class="muted" style="margin:0">Esempi: «Quanti pazienti hanno il ricovero a dicembre?» · «Quante schede del chirurgo ROSSI?» · «Quanti e quali pazienti attendono una SVAo?»</p>`}</div>
-      <form id="wl-chat" class="chat-form"><label for="wl-chat-q" class="sr-only">Domanda</label><input id="wl-chat-q" type="text" placeholder="Scrivi una domanda…" autocomplete="off"><button class="btn primary" type="submit">Chiedi</button>${log.length ? `<button class="btn ghost" type="button" data-act="chat-svuota">Svuota</button>` : ""}</form></details>`;
+  function filtriHtml() {
+    const f = filtri(), sel = (name, lab, opts, v) => `<div class="field"><label for="f-${name}">${lab}</label><select id="f-${name}" name="${name}">${opts.map(([k, l]) => `<option value="${esc(k)}"${String(v) === String(k) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
+    const anni = [...new Set(wlRows().flatMap((a) => [a.data_ric, a.ingresso, a.dataProgrammata, a.dataEsecuzione, a.inserito].map((v) => meseAnno(v)?.a).filter(Boolean)))].sort();
+    const chir = [...new Set([...(S.chirurghi || []), ...wlRows().map((a) => a.chirurgo)].map((c) => String(c || "").trim().toUpperCase()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
+    return `<details class="card filtri-lista"${S.wlFOpen ? " open" : ""}><summary><strong>Conta e filtra</strong> <span class="muted">· calcolato su questo dispositivo</span></summary>
+      <div class="fil-conta" role="status"><b id="wl-fcount">${filtraLista(f).length} ${filtraLista(f).length === 1 ? "paziente" : "pazienti"}</b><a href="#wl-fres" class="btn small ghost">Vedi elenco ↓</a></div>
+      <form id="wl-filtri" class="fil-grid" autocomplete="off">
+        ${sel("stato", "Pazienti", F_STATI, f.stato)}
+        <div class="fil-riga">${sel("mese", "Mese", [["", "Tutti"], ...MESI_IT.map((m, i) => [i + 1, m[0] + m.slice(1).toLowerCase()])], f.mese)}${sel("anno", "Anno", [["", "Tutti"], ...anni.map((x) => [x, x])], f.anno)}</div>
+        ${sel("data", "Il mese si riferisce a", F_DATE.map(([k, l]) => [k, l]), f.data)}
+        ${sel("chir", "Chirurgo proponente", [["", "Tutti"], ...chir.map((c) => [c, c])], f.chir)}
+        <div class="field"><label for="f-proc">Procedura <span class="opt">(sigla o parola, es. SVAo, PLM + CABG)</span></label><input id="f-proc" name="proc" type="search" value="${esc(f.proc)}" autocapitalize="characters" spellcheck="false"></div>
+        <div class="fil-riga">${sel("regime", "Regime", [["", "Tutti"], ["SSN", "SSN"], ["SOLV", "LP"], ["da", "Da confermare"]], f.regime)}${sel("classe", "Priorità", [["", "Tutte"], ["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"]], f.classe)}</div>
+        <div class="field"><label for="f-eta">Età da <span class="opt">(anni compiuti, facoltativa)</span></label><input id="f-eta" name="eta" type="number" min="0" max="120" inputmode="numeric" value="${esc(f.eta)}"></div>
+        <fieldset class="fil-segni"><legend>Solo</legend>${F_SEGNI.map(([k, l]) => `<label class="check"><input type="checkbox" name="segni" value="${k}"${f.segni.includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</fieldset>
+        <button type="button" class="btn ghost small" data-act="fil-azzera">Azzera filtri</button>
+      </form>
+      <div id="wl-fres" aria-live="polite">${risultatiFiltriHtml()}</div></details>`;
+  }
+  function leggiFiltri(form) {
+    const fd = new FormData(form);
+    S.wlF = { stato: fd.get("stato") || "lista", mese: fd.get("mese") || "", anno: fd.get("anno") || "", data: fd.get("data") || "ric", chir: fd.get("chir") || "", proc: fd.get("proc") || "",
+      regime: fd.get("regime") || "", classe: fd.get("classe") || "", eta: fd.get("eta") || "", segni: fd.getAll("segni") };
+    $("#wl-fres").innerHTML = risultatiFiltriHtml();
   }
   // ---------- bozze: chirurgo ricavato dal medico (OP) e conferma in blocco ----------
   // "(OP)" = operatore: il medico indicato con (OP) è il chirurgo di riferimento, preso dall'elenco chirurghi (es. ROSSI (OP) → ROSSI M)
@@ -1861,7 +1824,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return `<div class="sec-head"><h2>Lista d'attesa e archivio</h2>${S.role === "admin" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${S.imgLimits ? `<button class="btn" data-act="wl-scan">Da foto della scheda</button>` : ""}<label class="btn" for="wl-file">Aggiungi da file…</label><input type="file" id="wl-file" accept=".docx,.json,.pdf,application/pdf,image/*" multiple hidden><button class="btn primary" data-act="wl-new">${S.wlGroup === "fup" ? "+ Aggiungi paziente FUP" : "+ Aggiungi paziente"}</button></div>` : ""}<button class="btn" data-act="wl-exp">Esporta</button>${window.Preventivi ? `<button class="btn" data-act="prev-open">Preventivi LP</button>` : ""}</div>
       ${S.role === "admin" && all.some((a) => a.bozza) ? `<div class="banner info"><p><strong>${all.filter((a) => a.bozza).length} schede in bozza.</strong> Puoi completare il chirurgo dal medico (OP) e confermare in un colpo quelle complete.</p><div class="loc-bar"><button class="btn small primary" data-act="wl-rivedi">Rivedi una per una</button><button class="btn small" data-act="wlf" data-f="bozze">Mostra solo le bozze</button><button class="btn small" data-act="wl-bozze">Gestisci bozze</button></div></div>` : ""}
       <div class="field"><label for="wl-q" class="sr-only">Cerca</label><input id="wl-q" type="search" placeholder="Cerca cognome, procedura, data…" value="${esc(S.wlQuery)}" autocomplete="off"></div>
-      ${chatHtml()}
+      ${filtriHtml()}
       <div class="groups" role="tablist" aria-label="Fogli della lista">
         ${GRUPPI.map(([k, l]) => `<button role="tab" data-act="wlg" data-g="${k}" aria-selected="${S.wlGroup === k}">${l}<span>${gc[k]}</span></button>`).join("")}
       </div>
@@ -4339,16 +4302,11 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (e.target.id !== "wl-q") return;
     S.wlQuery = e.target.value; $("#wl-list").innerHTML = wlListHtml();
   });
-  $("#app").addEventListener("submit", (e) => {
-    if (e.target.id !== "wl-chat") return;
-    e.preventDefault();
-    const inp = $("#wl-chat-q"), d = inp.value.trim(); if (!d) return;
-    S.wlChat = [...(S.wlChat || []), { chi: "io", testo: d }, { chi: "app", html: rispostaChatHtml(chiediLista(d)) }].slice(-20);
-    S.wlChatOpen = true; e.target.closest(".chat-lista").outerHTML = chatHtml();
-    const log = $("#wl-chat-log"); if (log) log.scrollTop = log.scrollHeight; $("#wl-chat-q")?.focus();
-  });
+  // Conta e filtra: ogni scelta aggiorna subito numero ed elenco (senza ridisegnare la pagina, così il campo resta attivo)
+  ["input", "change"].forEach((ev) => $("#app").addEventListener(ev, (e) => { const f = e.target.closest?.("#wl-filtri"); if (f) leggiFiltri(f); }));
+  $("#app").addEventListener("submit", (e) => { if (e.target.id === "wl-filtri") e.preventDefault(); });
   $("#app").addEventListener("change", (e) => { if (e.target.dataset?.em) salvaEmergenze(e.target.dataset.em, e.target.value).catch((err) => toast(writeError(err))); });
-  $("#app").addEventListener("toggle", (e) => { if (e.target.classList?.contains("chat-lista")) S.wlChatOpen = e.target.open; }, true);
+  $("#app").addEventListener("toggle", (e) => { if (e.target.classList?.contains("filtri-lista")) S.wlFOpen = e.target.open; }, true);
   $("#app").addEventListener("submit", async (e) => {
     if (e.target.id !== "f-chir") return;
     e.preventDefault();
@@ -4432,7 +4390,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "wk") { S.week = b.dataset.d === "0" ? 0 : S.week + Number(b.dataset.d); render(); }
       else if (act === "wlf") { S.wlFilter = b.dataset.f; if (S.wlFilter === "eseguito") S.wlSort = "data"; else if (S.wlSort === "data") S.wlSort = "priorita"; render(); }
       else if (act === "wls") { S.wlSort = b.dataset.s; render(); }
-      else if (act === "chat-svuota") { S.wlChat = []; b.closest(".chat-lista").outerHTML = chatHtml(); }
+      else if (act === "fil-azzera") { S.wlF = { ...F_VUOTI, segni: [] }; S.wlFOpen = true; b.closest(".filtri-lista").outerHTML = filtriHtml(); }
       else if (act === "wlg") { const prev = S.wlGroup; S.wlGroup = b.dataset.g; if (S.wlGroup === "operati") S.wlSort = "data"; else if (prev === "operati" && S.wlSort === "data") S.wlSort = "priorita"; render(); }
       else if (act === "wl-new") sheetAttesa(null, null, S.wlGroup === "fup");
       else if (act === "wl-bozze") sheetBozze();
