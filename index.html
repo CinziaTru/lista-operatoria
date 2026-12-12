@@ -1488,8 +1488,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     data: { lbl: "Data intervento", desc: "intervento più recente prima", fn: (a, b) => exDate(b).localeCompare(exDate(a)) || byName(a, b) },
   };
   // Fogli della lista (come l'Excel): operato → OPERATI; poi sospeso → SOSPESI; studio → STUDI; regime SOLV → LIBERA PROFESSIONE (LP); altrimenti SSN
-  const GRUPPI = [["tutti", "Tutti"], ["ssn", "SSN"], ["solventi", "LP"], ["studi", "Studi"], ["sospesi", "Sospesi"], ["operati", "Operati"]];
-  const gruppo = (a, st) => (st.k === "eseguito" ? "operati" : a.sospeso ? "sospesi" : a.studio ? "studi" : a.regime === "SOLV" ? "solventi" : "ssn");
+  const GRUPPI = [["tutti", "Tutti"], ["ssn", "SSN"], ["solventi", "LP"], ["studi", "Studi"], ["sospesi", "Sospesi"], ["fup", "FUP"], ["operati", "Operati"]];
+  // FUP: pazienti in follow-up, con patologia cardiochirurgica senza ancora indicazione all'intervento. Non sono in lista d'attesa (niente scadenze, fuori da "Tutti")
+  const nelGruppo = (a) => (S.wlGroup === "tutti" ? a._grp !== "fup" : a._grp === S.wlGroup);
+  const gruppo = (a, st) => (st.k === "eseguito" ? "operati" : a.fup ? "fup" : a.sospeso ? "sospesi" : a.studio ? "studi" : a.regime === "SOLV" ? "solventi" : "ssn");
   function wlRows() {
     return Object.entries(S.attesa).map(([id, a]) => { const st = wlStatus(a); return { id, ...a, _st: st, _grp: gruppo(a, st) }; });
   }
@@ -1497,8 +1499,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const t = ymd(today0());
     const all = wlRows();
     const q = S.wlQuery.trim().toLowerCase();
-    let list = all.filter((a) => S.wlGroup === "tutti" || a._grp === S.wlGroup)
-      .filter((a) => S.wlFilter === "bozze" ? a.bozza : S.wlGroup === "operati" || S.wlFilter === "tutti" || a._st.k === S.wlFilter);
+    let list = all.filter(nelGruppo)
+      .filter((a) => S.wlFilter === "bozze" ? a.bozza : S.wlGroup === "operati" || S.wlGroup === "fup" || S.wlFilter === "tutti" || a._st.k === S.wlFilter);
     if (q) list = list.filter((a) => [a.cognome, a.nome, a.codice, a.procedura, a.accesso, a.chirurgo, a._st.t, a.nascita && fmtNum(a.nascita), a.visita && fmtNum(a.visita), a.cf, a.cell1, a.cell2, a.abit, a.medico, (a.diagnosi || []).join(" "), exDate(a) && fmtNum(exDate(a))]
       .filter(Boolean).join(" ").toLowerCase().includes(q));
     list.sort(WL_SORT[S.wlSort].fn);
@@ -1508,22 +1510,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return `<p class="muted" style="margin:0;font-size:var(--fs-sm)">${list.length} ${list.length === 1 ? "paziente" : "pazienti"} · ${WL_SORT[S.wlSort].desc}</p>
     <div class="wl">${list.map((a) => {
       const sc = scadenza(a); const left = daysBetween(t, sc);
-      const due = a._st.k !== "attesa" ? "" : left < 0 ? `<span class="due-bad">scaduta da ${-left} gg</span>` : left <= 14 ? `<span class="due-warn">scade tra ${left} gg</span>` : `scade tra ${left} gg`;
+      const due = a._st.k !== "attesa" || a.fup ? "" : left < 0 ? `<span class="due-bad">scaduta da ${-left} gg</span>` : left <= 14 ? `<span class="due-warn">scade tra ${left} gg</span>` : `scade tra ${left} gg`;
       const tag = S.role === "admin" ? "button" : "div";
       // Scheda della lista: lettera di priorità a sinistra, tutto il testo in un unico blocco a destra
-      const etichette = [`<span class="pill ${a._st.cls}">${esc(a._st.t)}</span>`, a.regime === "SOLV" ? `<span class="pill solv">LP</span>` : "", a.preventivo?.esportato ? `<span class="pill lp">Preventivo ${fmtNum(a.preventivo.esportato)}</span>` : "",
-        a.sospeso ? `<span class="pill mark">SOSPESO</span>` : !a.regime && a._grp !== "operati" ? `<span class="pill flag">Regime da confermare</span>` : "",
+      const etichette = [a.fup && a._st.k !== "eseguito" ? `<span class="pill">Follow-up</span>` : `<span class="pill ${a._st.cls}">${esc(a._st.t)}</span>`, a.regime === "SOLV" ? `<span class="pill solv">LP</span>` : "", a.preventivo?.esportato ? `<span class="pill lp">Preventivo ${fmtNum(a.preventivo.esportato)}</span>` : "",
+        a.sospeso ? `<span class="pill mark">SOSPESO</span>` : !a.regime && a._grp !== "operati" && !a.fup ? `<span class="pill flag">Regime da confermare</span>` : "",
         a.studio ? `<span class="pill mark">STUDIO</span>` : "", a.urgente ? `<span class="pill st-rinviato">Urgente</span>` : "", a.bozza ? `<span class="pill bozza">Bozza</span>` : ""].join("");
       const voci = (arr) => arr.filter(Boolean).map((x) => `<span>${x}</span>`).join("");
       const persona = voci([a.nascita ? `Nato/a il ${fmtNum(a.nascita)} (${eta(a.nascita)} anni)` : "", a.medico ? `Medico <strong>${esc(a.medico)}</strong>` : "",
         a.chirurgo ? `Chirurgo rif. <strong>${esc(a.chirurgo)}</strong>` : "", a.cell1 || a.abit ? `Tel. ${esc(a.cell1 || a.abit)}` : ""]);
-      const tempi = voci([a.classe ? `Priorità <strong>${esc(a.classe)} · ${CLASSI[a.classe].testo}</strong>` : "Priorità non indicata", a.visita ? `Modulo del ${fmtNum(a.visita)}` : "",
+      const tempi = a.fup ? voci([(a.diagnosi || []).filter(Boolean).length ? `Patologia <strong>${esc(a.diagnosi.filter(Boolean).join(" "))}</strong>` : "",
+        `<strong>Prossimo controllo: ${a.prossimo_controllo ? esc(a.prossimo_controllo) : "non indicato"}</strong>`, `In FUP dal ${fmtNum(a.inserito)}`]) : voci([a.classe ? `Priorità <strong>${esc(a.classe)} · ${CLASSI[a.classe].testo}</strong>` : "Priorità non indicata", a.visita ? `Modulo del ${fmtNum(a.visita)}` : "",
         `In lista dal ${fmtNum(a.inserito)}`, a.ingresso ? `Ingresso ${fmtNum(a.ingresso)}` : a.data_ric ? `Ricovero previsto ${esc(a.data_ric)}` : "", due]);
-      return `<${tag} class="wl-item${!a.sospeso && !a.regime && a._grp !== "operati" ? " unconfirmed" : ""}" ${tag === "button" ? `data-act="wl-edit" data-id="${esc(a.id)}"` : ""}>
+      return `<${tag} class="wl-item${!a.sospeso && !a.regime && a._grp !== "operati" && !a.fup ? " unconfirmed" : ""}" ${tag === "button" ? `data-act="wl-edit" data-id="${esc(a.id)}"` : ""}>
         <span class="cls cls-${esc(a.classe || "N")}" aria-label="Priorità ${esc(a.classe || "non indicata")}">${esc(a.classe || "–")}</span>
         <div class="wl-body">
           <div class="wl-nome">${esc(pazNome(a))}</div>
-          <div class="wl-proc">${esc(a.procedura || "Procedura da definire")}${a.accesso ? ` · ${esc(a.accesso)}` : ""}</div>
+          <div class="wl-proc">${esc(a.procedura || (a.fup ? "Nessuna indicazione all'intervento" : "Procedura da definire"))}${a.accesso ? ` · ${esc(a.accesso)}` : ""}</div>
           <div class="wl-pills">${etichette}</div>
           ${persona ? `<div class="wl-meta">${persona}</div>` : ""}
           <div class="wl-meta">${tempi}</div>
@@ -1587,6 +1590,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Campi obbligatori per confermare una scheda della lista (gli stessi del modulo; la data del modulo è facoltativa)
   function mancantiScheda(a) {
     const m = [];
+    if (a.fup) return [!a.cognome && "Cognome", !a.nome && "Nome", !(a.diagnosi || [])[0] && "Patologia"].filter(Boolean);
     if (!a.cognome) m.push("Cognome");
     if (!a.nome) m.push("Nome");
     if (!a.nascita) m.push("Data di nascita");
@@ -1645,18 +1649,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   function viewAttesa() {
     const all = wlRows();
-    const gc = { tutti: all.length, ssn: 0, solventi: 0, studi: 0, sospesi: 0, operati: 0 };
-    all.forEach((a) => gc[a._grp]++);
-    const inGrp = all.filter((a) => S.wlGroup === "tutti" || a._grp === S.wlGroup);
+    const gc = { tutti: 0, ssn: 0, solventi: 0, studi: 0, sospesi: 0, fup: 0, operati: 0 };
+    all.forEach((a) => { gc[a._grp]++; if (a._grp !== "fup") gc.tutti++; });
+    const inGrp = all.filter(nelGruppo);
     const counts = { attesa: 0, programmato: 0, eseguito: 0, bozze: 0 };
     inGrp.forEach((a) => { counts[a._st.k]++; if (a.bozza) counts.bozze++; });
-    return `<div class="sec-head"><h2>Lista d'attesa e archivio</h2>${S.role === "admin" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${S.imgLimits ? `<button class="btn" data-act="wl-scan">Da foto della scheda</button>` : ""}<label class="btn" for="wl-file">Aggiungi da file…</label><input type="file" id="wl-file" accept=".docx,.json,.pdf,application/pdf,image/*" multiple hidden><button class="btn primary" data-act="wl-new">+ Aggiungi paziente</button></div>` : ""}<button class="btn" data-act="wl-exp">Esporta</button>${window.Preventivi ? `<button class="btn" data-act="prev-open">Preventivi LP</button>` : ""}</div>
+    return `<div class="sec-head"><h2>Lista d'attesa e archivio</h2>${S.role === "admin" ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${S.imgLimits ? `<button class="btn" data-act="wl-scan">Da foto della scheda</button>` : ""}<label class="btn" for="wl-file">Aggiungi da file…</label><input type="file" id="wl-file" accept=".docx,.json,.pdf,application/pdf,image/*" multiple hidden><button class="btn primary" data-act="wl-new">${S.wlGroup === "fup" ? "+ Aggiungi paziente FUP" : "+ Aggiungi paziente"}</button></div>` : ""}<button class="btn" data-act="wl-exp">Esporta</button>${window.Preventivi ? `<button class="btn" data-act="prev-open">Preventivi LP</button>` : ""}</div>
       ${S.role === "admin" && all.some((a) => a.bozza) ? `<div class="banner info"><p><strong>${all.filter((a) => a.bozza).length} schede in bozza.</strong> Puoi completare il chirurgo dal medico (OP) e confermare in un colpo quelle complete.</p><div class="loc-bar"><button class="btn small primary" data-act="wl-rivedi">Rivedi una per una</button><button class="btn small" data-act="wlf" data-f="bozze">Mostra solo le bozze</button><button class="btn small" data-act="wl-bozze">Gestisci bozze</button></div></div>` : ""}
       <div class="field"><label for="wl-q" class="sr-only">Cerca</label><input id="wl-q" type="search" placeholder="Cerca cognome, procedura, data…" value="${esc(S.wlQuery)}" autocomplete="off"></div>
       <div class="groups" role="tablist" aria-label="Fogli della lista">
         ${GRUPPI.map(([k, l]) => `<button role="tab" data-act="wlg" data-g="${k}" aria-selected="${S.wlGroup === k}">${l}<span>${gc[k]}</span></button>`).join("")}
       </div>
-      ${S.wlGroup === "operati" ? "" : `<div class="filters" role="group" aria-label="Filtra per stato">
+      ${S.wlGroup === "fup" ? `<p class="hint" style="margin:0">Pazienti in follow-up con patologia cardiochirurgica senza ancora indicazione all'intervento. Obbligatori solo cognome, nome e patologia. Con l'indicazione: apri la scheda e tocca <strong>Passa in lista d'attesa</strong>.</p>` : ""}
+      ${S.wlGroup === "operati" || S.wlGroup === "fup" ? "" : `<div class="filters" role="group" aria-label="Filtra per stato">
         ${WL_FILTRI.map(([k, l]) => `<button data-act="wlf" data-f="${k}" aria-pressed="${S.wlFilter === k}">${l} · ${k === "tutti" ? inGrp.length : counts[k]}</button>`).join("")}
       </div>`}
       <div class="filters" role="group" aria-label="Ordina"><span class="eyebrow" style="align-self:center">Ordina per</span>
@@ -2191,7 +2196,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Assegna un letto libero: paziente dalla lista d'attesa oppure scritto a mano
   function sheetAssegna(lid, attesaPre = "") {
     const l = lettoDi(lid), tx = testiLetto(l);
-    const candidati = Object.entries(S.attesa).filter(([id, a]) => a.stato !== "eseguito" && !inLetto(id))
+    const candidati = Object.entries(S.attesa).filter(([id, a]) => a.stato !== "eseguito" && !a.fup && !inLetto(id))
       .sort((x, y) => (x[1].ingresso || "9999").localeCompare(y[1].ingresso || "9999") || pazNome(x[1]).localeCompare(pazNome(y[1])));
     const daLista = !!attesaPre || candidati.length > 0;
     openSheet(`<form><h2>${esc(tx.titolo)}</h2><p class="sub">${tx.sub}</p>
@@ -3050,7 +3055,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const ch = chirList(p);
     const nRows = Math.max(3, ch.length);
     // Candidati: tutti i pazienti in lista non ancora operati (per una sala LP solo quelli in libera professione), anche se già programmati altrove
-    const opts = Object.entries(S.attesa).filter(([id, a]) => (a.stato !== "eseguito" && (!sl.lp || isSolvente(a))) || id === p.attesaId)
+    const opts = Object.entries(S.attesa).filter(([id, a]) => (a.stato !== "eseguito" && !a.fup && (!sl.lp || isSolvente(a))) || id === p.attesaId)
       .sort((a, b) => scadenza(a[1]).localeCompare(scadenza(b[1])));
     const altrove = (id) => { const a = S.attesa[id]; return a?.stato === "programmato" && a.dataProgrammata && !(a.dataProgrammata === date && a.slot === k) ? a : null; };
     const giaTxt = (a) => `già programmato ${fmtDay(a.dataProgrammata, { weekday: "short", day: "numeric", month: "short" })}${a.slot ? " · " + findSlot(a.dataProgrammata, a.slot).label : ""}`;
@@ -3372,14 +3377,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const svuotaData = (box) => { if (!box) return; $('input[type="hidden"]', box).value = ""; $(".cal-txt", box).value = ""; $(".cal-pan", box).hidden = true; };
   function schedaFields(a) {
     const dg = a.diagnosi || [], ex = new Set(a.esami || []), exd = new Set(a.esami_dubbi || []);
+    const rq = (l) => (a.fup ? "" : `data-req="${l}"`); // follow-up: obbligatori solo cognome, nome e patologia
     if (a.data_coro) ex.add("CORONAROGRAFIA"); // con la data, l'esame è previsto
     if (a.data_tac) ex.add("TC CUORE");
     return `<div class="upper" style="display:grid;gap:12px">
     <div class="marks" id="marks" aria-live="polite"></div>
+    ${a.fup ? `<input type="hidden" name="fup" value="1"><div class="field fup-pc">${field("prossimo_controllo", "PROSSIMO CONTROLLO", a.prossimo_controllo, 'autocomplete="off"')}</div>` : ""}
     <details class="sec" open><summary>Anagrafica</summary><div class="in">
       <div class="grid2">${field("cognome", "Cognome", a.cognome, 'data-req="Cognome" autocomplete="off"')}${field("nome", "Nome", a.nome, 'data-req="Nome" autocomplete="off"')}</div>
       <div class="field"><span class="lab">Sesso</span>${seg("sesso", [["M", "M"], ["F", "F"]], a.sesso)}</div>
-      <div class="grid2">${field("nascita", "Data di nascita", a.nascita, 'type="date" data-req="Data di nascita"')}${field("luogo", "Luogo di nascita", a.luogo, 'autocomplete="off"')}</div>
+      <div class="grid2">${field("nascita", "Data di nascita", a.nascita, `type="date" ${rq("Data di nascita")}`)}${field("luogo", "Luogo di nascita", a.luogo, 'autocomplete="off"')}</div>
       <div class="field"><label for="cf">Codice fiscale</label><input id="cf" name="cf" value="${esc(a.cf)}" maxlength="16" autocomplete="off" class="mono" spellcheck="false"><span class="hint" id="cf-msg" aria-live="polite"></span></div>
       ${field("codice", 'Codice nosologico <span class="opt">(opzionale)</span>', a.codice, 'autocomplete="off" class="mono"')}
     </div></details>
@@ -3392,12 +3399,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     </div></details>
     <details class="sec" open><summary>Ricovero</summary><div class="in">
       ${field("visita", 'Data modulo / visita chirurgica <span class="opt">(facoltativa)</span>', a.visita, 'type="date"')}<input type="hidden" name="inserito" value="${esc(a.inserito || "")}">
-      ${field("medico", "Medico proponente", a.chirurgo || nomeInElenco(a.medico) || chirurgoDaMedico(a.medico), 'data-req="Medico proponente" data-sugg="chir" autocomplete="off" autocapitalize="characters" spellcheck="false"')}
+      ${field("medico", "Medico proponente", a.chirurgo || nomeInElenco(a.medico) || chirurgoDaMedico(a.medico), `${rq("Medico proponente")} data-sugg="chir" autocomplete="off" autocapitalize="characters" spellcheck="false"`)}
       <div class="field"><span class="lab">Regime ricovero</span>${seg("regime", [["SSN", "SSN"], ["SOLV", "LP"], ["", "Non indicato"]], a.regime)}</div>
       <label class="check"><input type="checkbox" name="urgente" ${a.urgente ? "checked" : ""}> Ricovero urgente</label>
       <div style="display:flex;gap:16px;flex-wrap:wrap"><label class="check"><input type="checkbox" name="sospeso" ${a.sospeso ? "checked" : ""}> Sospeso</label>
       <label class="check"><input type="checkbox" name="studio" ${a.studio ? "checked" : ""}> Ricovero per studio</label></div>
-      <div class="field"><span class="lab" id="lab-cl">Priorità</span><div class="seg" role="radiogroup" aria-labelledby="lab-cl" data-req="Priorità" data-radio="classe">
+      <div class="field"><span class="lab" id="lab-cl">Priorità</span><div class="seg" role="radiogroup" aria-labelledby="lab-cl" ${rq("Priorità")} data-radio="classe">
         ${Object.entries(CLASSI).map(([c, v]) => `<label><input type="radio" name="classe" value="${c}" ${c === a.classe ? "checked" : ""}><span>${c} · ${v.testo}</span></label>`).join("")}
       </div></div>
       ${field("data_ric", "Data ricovero prevista", a.data_ric, 'autocomplete="off"')}
@@ -3405,8 +3412,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="field"><label for="riabilitazione">Riabilitazione <span class="opt">(facoltativa)</span></label><textarea id="riabilitazione" name="riabilitazione" rows="2">${esc(a.riabilitazione || "")}</textarea></div>
     </div></details>
     <details class="sec" open><summary>Diagnosi e intervento</summary><div class="in">
-      ${field("diag1", "Diagnosi", dg[0], 'autocomplete="off"')}${field("diag2", 'Diagnosi <span class="opt">(riga 2)</span>', dg[1], 'autocomplete="off"')}
-      ${field("procedura", "Intervento", a.procedura, 'data-req="Intervento"')}${field("procedura2", 'Intervento <span class="opt">(riga 2)</span>', a.procedura2, 'autocomplete="off"')}
+      ${field("diag1", a.fup ? "Patologia" : "Diagnosi", dg[0], `autocomplete="off"${a.fup ? ' data-req="Patologia"' : ""}`)}${field("diag2", 'Diagnosi <span class="opt">(riga 2)</span>', dg[1], 'autocomplete="off"')}
+      ${field("procedura", a.fup ? 'Intervento <span class="opt">(se già ipotizzato)</span>' : "Intervento", a.procedura, rq("Intervento"))}${field("procedura2", 'Intervento <span class="opt">(riga 2)</span>', a.procedura2, 'autocomplete="off"')}
       <span class="hint">Dati clinici di rischio (familiarità, sovrappeso, altezza…) vanno qui, non nelle note.</span>
       ${accessoField(a.accesso, false)}
     </div></details>
@@ -3431,7 +3438,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     <details class="sec" ${a.verifica ? "open" : ""}><summary>Da verificare</summary><div class="in">
       <div class="field"><label for="verifica">Dubbi e incongruenze</label><textarea id="verifica" name="verifica" rows="3">${esc(a.verifica)}</textarea></div>
     </div></details>
-    <input type="hidden" name="_cfok" value="1" data-req="Codice fiscale corretto">
+    <input type="hidden" name="_cfok" value="1" ${rq("Codice fiscale corretto")}>
     </div>`;
   }
 
@@ -3482,6 +3489,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       esami: ex.filter((b) => b.dataset.st !== "0").map((b) => b.dataset.ex), esami_dubbi: ex.filter((b) => b.dataset.st === "2").map((b) => b.dataset.ex), altro: U("altro"),
       note: lines(U("note")).slice(0, 3).join("\n"), allergie: U("allergie"), nessuna_allergia: !!fd.get("nessuna_allergia"), patologie: lines(U("patologie")),
       terapia: t === "si" ? true : t === "no" ? false : (farmaci.length ? true : null), farmaci, verifica: String(fd.get("verifica") || "").trim(),
+      fup: !!fd.get("fup"), prossimo_controllo: U("prossimo_controllo"),
     };
     out.esami_date = {};
     out.esami.filter((e) => !ESAMI_ROUTINE.includes(e)).forEach((e) => { const k = kEs(e), q = fd.get("exq_" + k) || "", prog = q === "prog";
@@ -3654,13 +3662,13 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     const gruppoWord = (a) => (a.sospeso ? 4 : a.studio ? 3 : a.regime === "SOLV" ? 0 : !hasPoli(a) ? 1 : 2);
     const ordineWord = (list) => [...list].sort((a, b) => gruppoWord(a) - gruppoWord(b) || ordine(a, b));
 
-    async function xlsx(attivi, operati) {
+    async function xlsx(attivi, operati, fup = []) {
       const wb = new ExcelJS.Workbook();
       wb.creator = "Lista Operatoria";
       const head = ["Cognome", "Nome", "Telefono 1", "Telefono 2", "Priorità", "Data modulo", "Data ricovero prevista", "Medico proponente", "Esami", "Diagnosi", "Intervento", "Patologie associate", "Allergie", "Note", "Da verificare"];
       const widths = [16, 14, 20, 26, 9, 12, 18, 22, 26, 36, 36, 30, 18, 34, 34];
       const thin = { style: "thin", color: { argb: "FF9AA5B1" } };
-      const riga = (a, op) => {
+      const riga = (a, modo) => { const op = modo === "op";
         const tel1 = a.abit ? `${up(a.abit)} (abit.)` : up(a.cell1);
         const tel2 = a.abit ? [a.cell1, a.cell2].map(up).filter(Boolean).join(" / ") : up(a.cell2);
         const ex = (a.esami || []).filter((e) => !BASE_ESAMI.includes(e)).map((e) => e + ((a.esami_dubbi || []).includes(e) ? " ?" : ""));
@@ -3669,7 +3677,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
           [up(a.medico), a.medico_nota ? `(${up(a.medico_nota)})` : ""].filter(Boolean).join(" "), [...ex, up(a.altro)].filter(Boolean).join(", "),
           (a.diagnosi || []).map(up).filter(Boolean).join(" "), intv, linesOf(a.patologie).join("; "),
           a.nessuna_allergia ? "NESSUNA" : up(a.allergie), linesOf(a.note).join(" "),
-          op ? `Operato il ${dmy(a._dataInt, "/") || "?"} – ${intv || "intervento non indicato"}` : String(a.verifica || "").replace(/\n/g, " ")];
+          op ? `Operato il ${dmy(a._dataInt, "/") || "?"} – ${intv || "intervento non indicato"}` : [modo === "fup" ? `PROSSIMO CONTROLLO: ${up(a.prossimo_controllo) || "NON INDICATO"}` : "", String(a.verifica || "").replace(/\n/g, " ")].filter(Boolean).join(" · ")];
       };
       const fogli = [
         ["SSN", attivi.filter((a) => !a.sospeso && !a.studio && a.regime !== "SOLV")],
@@ -3677,13 +3685,14 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         ["STUDI", attivi.filter((a) => !a.sospeso && a.studio)],
         ["SOSPESI", attivi.filter((a) => a.sospeso)],
         ["OPERATI", operati],
+        ["FUP", fup],
       ];
       for (const [nome, list] of fogli) {
         const ws = wb.addWorksheet(nome, { views: [{ state: "frozen", ySplit: 1 }] });
         ws.columns = head.map((h, i) => ({ header: h, width: widths[i] }));
-        const rows = nome === "OPERATI" ? [...list].sort((a, b) => String(b._dataInt || "").localeCompare(String(a._dataInt || "")) || byCog(a, b)) : [...list].sort(ordine);
+        const rows = nome === "FUP" ? [...list].sort(byCog) : nome === "OPERATI" ? [...list].sort((a, b) => String(b._dataInt || "").localeCompare(String(a._dataInt || "")) || byCog(a, b)) : [...list].sort(ordine);
         rows.forEach((a) => {
-          const r = ws.addRow(riga(a, nome === "OPERATI"));
+          const r = ws.addRow(riga(a, nome === "OPERATI" ? "op" : nome === "FUP" ? "fup" : ""));
           // Righe gialle nel foglio SSN = regime non indicato sul modulo (in attesa di conferma)
           if (nome === "SSN" && !a.regime) r.eachCell({ includeEmpty: true }, (c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } }));
         });
@@ -3715,13 +3724,13 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   }
   const pazientiExport = () => {
     const rows = wlRows();
-    return { attivi: rows.filter((a) => a._grp !== "operati"), operati: rows.filter((a) => a._grp === "operati").map((a) => ({ ...a, _dataInt: exDate(a) })) };
+    return { attivi: rows.filter((a) => a._grp !== "operati" && a._grp !== "fup"), fup: rows.filter((a) => a._grp === "fup"), operati: rows.filter((a) => a._grp === "operati").map((a) => ({ ...a, _dataInt: exDate(a) })) };
   };
   function sheetExport() {
-    const { attivi, operati } = pazientiExport();
+    const { attivi, operati, fup } = pazientiExport();
     openSheet(`<form>
       <h2>Esporta</h2><p class="sub">File generati con le regole del reparto: scheda Word di 2 pagine, lista Excel a 5 fogli.</p>
-      <div class="card"><h3>Lista operatoria Excel</h3><p class="muted">Fogli SSN, LIBERA PROFESSIONE, STUDI, SOSPESI, OPERATI · ${attivi.length} in lista, ${operati.length} operati. Ordine: priorità, mese di ricovero, cognome.</p>
+      <div class="card"><h3>Lista operatoria Excel</h3><p class="muted">Fogli SSN, LIBERA PROFESSIONE, STUDI, SOSPESI, OPERATI, FUP · ${attivi.length} in lista, ${operati.length} operati, ${fup.length} in FUP. Ordine: priorità, mese di ricovero, cognome.</p>
         <button type="button" class="btn primary" data-exp="xlsx">Scarica Excel</button></div>
       <div class="card"><h3>Schede Word – file unico</h3><p class="muted">${attivi.length} schede, una per pagina doppia. Ordine: libera professione, senza nota "Poli", altri, studi, sospesi.</p>
         <button type="button" class="btn primary" data-exp="docx" ${attivi.length ? "" : "disabled"}>Scarica schede</button></div>
@@ -3736,7 +3745,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         if (!window.JSZip || !window.ExcelJS) { msg.textContent = "Librerie di export non caricate: ricarica la pagina."; return; }
         b.disabled = true; msg.textContent = "Preparo il file…";
         try {
-          if (b.dataset.exp === "xlsx") await salvaFile(`Lista operatoria ${oggi}.xlsx`, await Esporta.xlsx(attivi, operati));
+          if (b.dataset.exp === "xlsx") await salvaFile(`Lista operatoria ${oggi}.xlsx`, await Esporta.xlsx(attivi, operati, fup));
           else if (b.dataset.exp === "docx") await salvaFile(`Schede pazienti ${oggi}.docx`, await Esporta.docx(Esporta.ordineWord(attivi)));
           else await salvaFile("Scheda prenotazione ricovero vuota.docx", await Esporta.docx([{}]));
           msg.textContent = "";
@@ -3767,18 +3776,18 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         <div class="field"><label for="pg-slot">Slot</label><select id="pg-slot"><option value="">Scegli prima la seduta</option></select></div>
         <p class="hint" id="pg-msg" aria-live="polite" style="margin:0"></p>
         <div class="loc-bar"><button type="button" class="btn primary" id="pg-go">Inserisci in questa seduta</button><button type="button" class="btn" id="pg-chiudi">Annulla</button></div></div>`;
-  function sheetAttesa(id, pre = null) {
-    const a = id ? S.attesa[id] : pre ? { ...pre, inserito: pre.inserito || ymd(today0()), stato: "attesa" } : { classe: "C", inserito: ymd(today0()), stato: "attesa" };
+  function sheetAttesa(id, pre = null, nuovoFup = false) {
+    const a = id ? S.attesa[id] : pre ? { ...pre, inserito: pre.inserito || ymd(today0()), stato: "attesa" } : { ...(nuovoFup ? { fup: true } : { classe: "C" }), inserito: ymd(today0()), stato: "attesa" };
     const linked = a.stato === "programmato" && !!a.dataProgrammata;
     openSheet(`<form>
       ${inRevisione(id) ? `<div class="banner info rev-bar"><p><strong>Revisione bozze: ${S.revPos + 1} di ${S.revisione.length}</strong> · completa e premi Conferma, oppure salta alla prossima.</p><button type="button" class="btn small" id="rev-salta">Salta →</button></div>` : ""}
-      <h2>${id ? "Modifica paziente" : "Nuovo paziente in lista"}</h2>
+      <h2>${a.fup ? (id ? "Scheda FUP" : "Nuovo paziente FUP") : id ? "Modifica paziente" : "Nuovo paziente in lista"}</h2>
       ${strumentiScheda()}
-      ${id && a.stato !== "eseguito" ? `<div id="pg-box">${progBox(a)}</div>` : ""}
+      ${a.fup ? (id ? `<button type="button" class="btn primary" id="fup-lista">Passa in lista d'attesa</button>` : "") : id && a.stato !== "eseguito" ? `<div id="pg-box">${progBox(a)}</div>` : ""}
       ${pre ? `<div class="banner warn"><p><strong>Dati letti dalla foto.</strong> Controlla ogni campo con la scheda cartacea prima di confermare.${pre._incerti.length ? ` <strong>Lettura incerta:</strong> ${pre._incerti.map((k) => SCAN_FIELDS[k][0]).join(", ")}.` : ""}${pre.verifica ? ` Vedi anche <strong>Da verificare</strong>.` : ""}</p></div>
         ${pre._duplicato ? `<div class="banner warn"><p><strong>Possibile duplicato:</strong> in lista c'è già ${esc(pre._duplicato)}. Se è lo stesso paziente, unisci i dati nella scheda esistente invece di salvarne una nuova.</p></div>` : ""}` : ""}
       ${schedaFields(a)}
-      ${linked ? `<div class="field"><span class="lab">Stato</span><div><span class="pill ${wlStatus(a).cls}">${esc(wlStatus(a).t)}</span></div></div>`
+      ${a.fup ? "" : linked ? `<div class="field"><span class="lab">Stato</span><div><span class="pill ${wlStatus(a).cls}">${esc(wlStatus(a).t)}</span></div></div>`
       : `<div class="field"><span class="lab" id="lab-wst">Stato</span><div class="seg" role="radiogroup" aria-labelledby="lab-wst">
           <label><input type="radio" name="stato" value="attesa" ${a.stato !== "eseguito" ? "checked" : ""}><span>In attesa di programmazione</span></label>
           <label><input type="radio" name="stato" value="eseguito" ${a.stato === "eseguito" ? "checked" : ""}><span>Intervento già eseguito</span></label>
@@ -3803,6 +3812,12 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (inRevisione(id)) { S.revPos++; setTimeout(prossimaRevisione, 250); }
     }, (form, check) => {
       $("#rev-salta", form)?.addEventListener("click", () => { S.revPos++; closeSheet(); setTimeout(prossimaRevisione, 50); });
+      // FUP → lista d'attesa: la scheda resta com'è, entra in lista oggi come bozza e si riapre con i campi obbligatori della lista
+      $("#fup-lista", form)?.addEventListener("click", async () => {
+        const body = { ...clone(S.attesa[id]), ...readScheda(new FormData(form), form), fup: false, bozza: true, stato: "attesa", inserito: ymd(today0()), updatedAt: Date.now(), updatedBy: S.uid };
+        try { await S.db.doc("attesa/" + id).set(body); } catch (e) { toast(writeError(e)); return; }
+        toast(`${pazNome(body)} in lista d'attesa: completa la scheda`); S.wlGroup = "tutti"; setTimeout(() => { render(); sheetAttesa(id); }, 150);
+      });
       (pre?._incerti || []).forEach((k) => {
         const el = form.elements[SCAN_FIELDS[k]?.[1] || k]; const node = el && (el.closest ? el : el[0]);
         const f = node?.closest(".field"); if (f) { f.classList.add("uncertain"); const d = f.closest("details"); if (d) d.open = true; }
@@ -4193,7 +4208,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       else if (act === "wlf") { S.wlFilter = b.dataset.f; if (S.wlFilter === "eseguito") S.wlSort = "data"; else if (S.wlSort === "data") S.wlSort = "priorita"; render(); }
       else if (act === "wls") { S.wlSort = b.dataset.s; render(); }
       else if (act === "wlg") { const prev = S.wlGroup; S.wlGroup = b.dataset.g; if (S.wlGroup === "operati") S.wlSort = "data"; else if (prev === "operati" && S.wlSort === "data") S.wlSort = "priorita"; render(); }
-      else if (act === "wl-new") sheetAttesa(null);
+      else if (act === "wl-new") sheetAttesa(null, null, S.wlGroup === "fup");
       else if (act === "wl-bozze") sheetBozze();
       else if (act === "wl-rivedi") avviaRevisione();
       else if (act === "wl-exp") sheetExport();
