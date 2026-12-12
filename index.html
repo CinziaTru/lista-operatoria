@@ -1651,21 +1651,42 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     m = /\b(\d{1,2})\/(20\d\d)\b/.exec(t); if (m) return { m: +m[1], a: +m[2] };
     return null;
   }
+  // Errori di battitura: una parola lunga quasi uguale a una parola chiave viene letta come quella (es. PRAGAMMATI → PROGRAMMATI)
+  const PAROLE_CHIAVE = [...MESI_IT, "PROGRAMMATO", "PROGRAMMATI", "PROGRAMMATE", "PROGRAMMATA", "PROGRAMMARE", "PROGRAMMAZIONE", "OPERATO", "OPERATI", "OPERATE", "ESEGUITO", "ESEGUITI",
+    "URGENTE", "URGENTI", "SOSPESO", "SOSPESI", "INSERITO", "INSERITI", "INGRESSO", "RICOVERO", "PRIORITA", "SCADUTE", "SCADUTI", "ANCORA", "PAZIENTI", "PAZIENTE", "INTERVENTO", "INTERVENTI", "RICOVERI", "INGRESSI", "PROFESSIONE", "SCHEDE", "PREVISTO", "PREVISTI", "INDICATO", "INDICATI"];
+  function distanza(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 9;
+    let r = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(r[j] + 1, n[j - 1] + 1, r[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); r = n; }
+    return r[b.length];
+  }
+  const correggi = (w, protette) => { if (w.length < 6 || protette.has(w) || PAROLE_CHIAVE.includes(w)) return w;
+    let best = w, d0 = w.length >= 9 ? 3 : 2; PAROLE_CHIAVE.forEach((k) => { const d = distanza(w, k); if (d < d0) { d0 = d; best = k; } }); return best; };
   function chiediLista(domanda) {
-    const q = normQ(domanda), parole = q.split(" ").filter(Boolean), ha = (re) => re.test(q);
-    const rows = wlRows(), filtri = [], letto = [];
+    const grezza = normQ(domanda), righe0 = wlRows();
+    // Parole da non correggere: cognomi dei chirurghi e sigle/parole delle procedure presenti nelle schede
+    const protette = new Set([...(S.chirurghi || []), ...righe0.map((a) => a.chirurgo), ...righe0.map((a) => [a.procedura, a.procedura2].join(" "))].join(" ").split(/\s+/).map(normQ).filter(Boolean));
+    const corrette = grezza.split(" ").filter(Boolean).map((w) => correggi(w, protette));
+    const q = corrette.join(" "), parole = corrette, ha = (re) => re.test(q);
+    // Negazioni: "NON (ancora) programmati", "ancora da programmare", "senza data"
+    const nega = (rad) => new RegExp(`\\bNON (\\w+ ){0,2}${rad}|\\bANCORA DA ${rad}|\\bDA ${rad}`).test(q);
+    const nonProg = nega("PROGRAMM") || ha(/IN ATTESA DI PROGRAMMAZIONE|SENZA DATA/), siProg = !nonProg && ha(/\bPROGRAMMAT/);
+    const nonOper = nega("(OPERAT|ESEGUIT)"), siOper = !nonOper && ha(/\b(OPERAT|ESEGUIT|ARCHIVIO)/);
+    const rows = righe0, filtri = [], letto = [];
     const add = (desc, fn) => { letto.push(desc); filtri.push(fn); };
     // Ambito: di base la lista d'attesa attiva (senza operati e FUP)
-    const vuoleOperati = ha(/\b(OPERAT|ESEGUIT|ARCHIVIO)/), vuoleFup = ha(/\b(FUP|FOLLOW)/), vuoleTutte = ha(/\bTUTTE LE SCHEDE\b|\bANCHE (GLI )?OPERATI\b/);
+    const vuoleOperati = siOper, vuoleFup = ha(/\b(FUP|FOLLOW)/), vuoleTutte = ha(/\bTUTTE LE SCHEDE\b|\bANCHE (GLI )?OPERATI\b/);
     if (vuoleFup) add("pazienti in FUP", (a) => a._grp === "fup");
     else if (vuoleOperati && !vuoleTutte) add("operati (archivio)", (a) => a._grp === "operati");
     else if (!vuoleTutte) add("lista d'attesa (esclusi operati e FUP)", (a) => a._grp !== "operati" && a._grp !== "fup");
-    if (ha(/\bPROGRAMMAT/) && !vuoleOperati) add("già programmati", (a) => a._st.k === "programmato");
-    else if (ha(/\b(DA PROGRAMMARE|NON PROGRAMMAT|IN ATTESA DI PROGRAMMAZIONE)/)) add("da programmare", (a) => a._st.k === "attesa");
+    if (siProg && !vuoleOperati) add("già programmati", (a) => a._st.k === "programmato");
+    else if (nonProg) add("non ancora programmati", (a) => a._st.k === "attesa");
     // Mese (+ anno facoltativo) e a quale data si riferisce
     const iM = MESI_IT.findIndex((m) => parole.includes(m)), annoQ = (/\b(20\d\d)\b/.exec(q) || [])[1];
     if (iM >= 0) {
-      const campi = ha(/\bPROGRAMMAT/) ? [["intervento programmato", (a) => a.dataProgrammata]] : ha(/\b(OPERAT|ESEGUIT)/) ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
+      // Se la domanda nomina ricovero o ingresso vale quella data, anche con "programmati"/"operati"
+      const campi = ha(/\bRICOVER/) ? [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]] : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]]
+        : siProg ? [["intervento programmato", (a) => a.dataProgrammata]] : siOper ? [["intervento eseguito", (a) => a.dataEsecuzione || (a._st.k === "eseguito" ? a.dataProgrammata : "")]]
         : ha(/\b(INSERIT|MESSI IN LISTA|ENTRATI IN LISTA)/) ? [["inserimento in lista", (a) => a.inserito]] : ha(/\b(MODULO|VISITA)/) ? [["data del modulo", (a) => a.visita]]
         : ha(/\bINGRESS/) ? [["ingresso", (a) => a.ingresso]] : [["ricovero previsto o ingresso", (a) => a.data_ric], ["", (a) => a.ingresso]];
       const ok = (v) => { const x = meseAnno(v); return x && x.m === iM + 1 && (!annoQ || !x.a || x.a === +annoQ); };
@@ -1698,6 +1719,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const capito = letto.length > 1 || vuoleFup || vuoleOperati || ha(/\b(QUANTI|QUANTE)\b.*\b(PAZIENTI|SCHEDE)\b/) && parole.length <= 6;
     if (!capito) return { capito: false, letto, lista: [] };
     const lista = rows.filter((a) => filtri.every((f) => f(a))).sort(byName);
+    const corr = grezza.split(" ").filter(Boolean).map((w, i) => (w !== corrette[i] ? `${w} → ${corrette[i]}` : "")).filter(Boolean);
+    if (corr.length) letto.push(`letto come: ${corr.join(", ").toLowerCase()}`);
     return { capito: true, letto, lista };
   }
   function rispostaChatHtml(r) {
