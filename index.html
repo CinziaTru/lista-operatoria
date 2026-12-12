@@ -1392,6 +1392,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       out.push(`<div class="sec-head"><div><div class="eyebrow">In corso</div><h2>Seduta di oggi</h2></div></div>`);
       out.push(dayBlock(t, { highlight: true }));
     }
+    // NOTE in basso, una per seduta mostrata: facoltative, finiscono nel riepilogo PDF se scritte
+    const giorniNote = [...new Set([next, isSessionDay(t) ? t : null].filter(Boolean))];
+    if (giorniNote.length && (S.role === "admin" || giorniNote.some((d) => S.programma[d]?.note))) out.push(`<div class="card note-seduta"><h3>NOTE</h3>
+      ${giorniNote.map((d) => { const v = S.programma[d]?.note || "", lbl = `${d === t ? "Seduta di oggi" : "Prossima seduta"} · ${fmtDay(d, { weekday: "long", day: "numeric", month: "long" })}`;
+        return S.role === "admin" ? `<div class="field"><label for="nota-${d}">${esc(lbl)} <span class="opt">(facoltative)</span></label><textarea id="nota-${d}" data-nota="${d}" rows="3" placeholder="Compaiono nel riepilogo PDF della seduta">${esc(v)}</textarea></div>`
+          : v ? `<p><strong>${esc(lbl)}</strong><br>${esc(v).replace(/\n/g, "<br>")}</p>` : ""; }).join("")}
+      ${S.role === "admin" ? `<p class="hint" style="margin:0">Si salvano da sole quando esci dal campo.</p>` : ""}</div>`);
     if (!Object.keys(S.programma).length) {
       out.push(`<div class="empty-state"><h3>Nessuna seduta programmata</h3><p>${S.role === "admin" ? "Apri <strong>Settimana</strong> e tocca <strong>Programma</strong> su uno slot, oppure inserisci prima i pazienti nella <strong>Lista d'attesa</strong>." : "Il coordinatore non ha ancora inserito interventi."}</p></div>`);
     }
@@ -3293,6 +3300,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (const x of libere) { if (!occ(x)) return { mosse: catena.map((c, i) => [c, catena[i + 1] || x]) }; catena.push(x); }
     return { errore: "Nessuno slot libero nei prossimi 4 mesi: impossibile spostare." };
   }
+  async function salvaNotaSeduta(date, testo) {
+    const cur = clone(S.programma[date] || { data: date, straordinaria: parse(date).getDay() === 6, slots: {} });
+    if ((cur.note || "") === testo) return;
+    cur.note = testo; cur.updatedAt = Date.now(); cur.updatedBy = S.uid;
+    await S.db.doc("programma/" + date).set(cur); toast(testo ? "Note salvate" : "Note tolte");
+  }
   async function saveSlot(date, k, data) {
     const cur = clone(S.programma[date] || { data: date, straordinaria: parse(date).getDay() === 6, slots: {} });
     cur.slots = cur.slots || {};
@@ -3909,6 +3922,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       }
       y += 3; doc.setDrawColor(200, 210, 207); doc.setLineWidth(0.2); doc.line(M, y, W - M, y); y += 8;
     });
+    const nota = String(S.programma[date]?.note || "").trim();
+    if (nota) { T("NOTE", 12, "bold", [11, 110, 95]); y += 1; nota.split("\n").forEach((r) => T(r || " ", 11)); }
     const n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) {
       doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(90, 100, 97);
@@ -4165,6 +4180,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (e.target.closest("[data-cal-chiudi]")) apri(false);
   });
 
+  $("#app").addEventListener("change", (e) => { if (e.target.dataset.nota) salvaNotaSeduta(e.target.dataset.nota, String(e.target.value || "").trim()).catch((x) => toast(writeError(x))); });
   $("#app").addEventListener("change", (e) => { if (e.target.id === "wl-file" && e.target.files.length) { const f = [...e.target.files]; e.target.value = ""; aggiungiDaFile(f).catch(() => toast("File non leggibile")); } });
   // Doppio tocco (o doppio clic) sul nome del paziente nella programmazione: apre la sua scheda
   let tocco = { id: null, t: 0 };
