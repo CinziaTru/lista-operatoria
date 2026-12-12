@@ -304,7 +304,9 @@ button.mslot { cursor: pointer; }
 .contatore h3 { margin: 0 0 2px; }
 .cont-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
 .cont-grid.due { grid-template-columns: repeat(2, 1fr); }
-.cont-em { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.cont-em-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: var(--fs-sm); }
+.cont-em-tit { margin: 0; }
+.cont-em { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: center; }
 .cont-em label { font-weight: 700; }
 .cont-em input { width: 100%; text-align: center; font-size: 1.1rem; }
 .cont-em b { text-align: center; font-size: 1.3rem; }
@@ -1491,15 +1493,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const calVista = (v) => `<div class="seg seg-sm" role="group" aria-label="Vista"><label><input type="radio" name="calv" value="week" data-act="calv" ${v === "week" ? "checked" : ""}><span>Settimana</span></label><label><input type="radio" name="calv" value="month" data-act="calv" ${v === "month" ? "checked" : ""}><span>Mese</span></label></div>`;
   const weekStartOf = (d) => { const x = parse(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
   // Contatore degli interventi "Terminato" (solo a schermo, mai nei PDF): esclusi CCH PED e gli slot con "Escludi da conteggio".
-  // Le procedure in emergenza fuori programma (notte/festivi) sono un numero per settimana (config/emergenze, chiave = lunedì) e si sommano ai totali.
+  // Le procedure in emergenza fuori programma (notte/festivi) sono un numero per settimana e si sommano ai totali (config/emergenze → settimane).
+  // Chiave = primo giorno del tratto: il lunedì; nelle settimane a cavallo di due mesi c'è un secondo tratto che parte dal 1° del mese nuovo, così ogni numero va nel mese giusto.
   const minData = (a, b) => (a < b ? a : b);
+  // Il reparto lavora qui dal 1° dicembre 2026: prima di questa data non si conta nulla
+  const CONTA_DAL = "2026-12-01";
   function contaTerminati(dal, al) {
     let n = 0;
     Object.keys(S.esecuzione || {}).forEach((d) => { if (d < dal || d > al) return; Object.keys(S.esecuzione[d] || {}).forEach((k) => { if (statoSlot(d, k) === "concluso" && !S.programma[d]?.slots?.[k]?.escludi) n++; }); });
     return n;
   }
   const contaEmergenze = (dal, al) => Object.entries(S.emergenze || {}).reduce((n, [lun, v]) => n + (lun >= dal && lun <= al ? +v || 0 : 0), 0);
-  function contaPeriodo(dal, al) { const t = minData(al, ymd(today0())); if (t < dal) return { tot: 0, em: 0 }; const em = contaEmergenze(dal, t); return { tot: contaTerminati(dal, t) + em, em }; }
+  function contaPeriodo(dal, al) { if (dal < CONTA_DAL) dal = CONTA_DAL; const t = minData(al, ymd(today0())); if (t < dal) return { tot: 0, em: 0 }; const em = contaEmergenze(dal, t); return { tot: contaTerminati(dal, t) + em, em }; }
+  const dalLbl = (dal, txt) => (dal < CONTA_DAL ? "dal 1° dic 2026, inizio attività" : txt);
   function contatoreHtml(vista) {
     const t = ymd(today0()), box = (l, sub, c) => `<div class="cont-box"><b>${c.tot}</b><span>${l}</span><small>${sub}</small>${c.em ? `<small class="cont-di">di cui ${c.em} in emergenza</small>` : ""}</div>`;
     let voci, emerg = "", fine;
@@ -1507,17 +1513,24 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const lun = weekStart(S.week), dom = addDays(lun, 6), l = ymd(lun); fine = ymd(dom);
       const m1 = ymd(new Date(dom.getFullYear(), dom.getMonth(), 1)), a1 = `${dom.getFullYear()}-01-01`, nomeM = dom.toLocaleDateString("it-IT", { month: "long" });
       voci = [box("Settimana", `${fmtDay(l, { day: "numeric", month: "short" })} – ${fmtDay(fine, { day: "numeric", month: "short" })}`, contaPeriodo(l, fine)),
-        box(`Da inizio ${nomeM}`, "dal 1° del mese", contaPeriodo(m1, fine)), box(`Da inizio ${dom.getFullYear()}`, "dal 1° gennaio", contaPeriodo(a1, fine))];
-      const v = S.emergenze?.[l] || "";
-      emerg = l > t ? "" : `<div class="cont-em"><label for="em-sett">Procedure in emergenza fuori programma <span class="opt">(notte o festivi, questa settimana)</span></label>
-        ${S.role === "admin" ? `<input id="em-sett" type="number" min="0" step="1" inputmode="numeric" value="${esc(v)}" data-em="${l}" placeholder="0">` : `<b id="em-sett">${+v || 0}</b>`}</div>`;
+        box(`Da inizio ${nomeM}`, dalLbl(m1, "dal 1° del mese"), contaPeriodo(m1, fine)), box(`Da inizio ${dom.getFullYear()}`, dalLbl(a1, "dal 1° gennaio"), contaPeriodo(a1, fine))];
+      emerg = l > t || fine < CONTA_DAL ? "" : `<div class="cont-em-box"><p class="cont-em-tit"><strong>Procedure in emergenza fuori programma</strong> <span class="opt">(notte o festivi, questa settimana)</span></p>${trattiSettimana(lun).filter(([k]) => k <= t && k >= CONTA_DAL).map(([k, lbl], i, arr) => { const v = S.emergenze?.[k] || "", id = "em-" + k;
+        return `<div class="cont-em"><label for="${id}">${arr.length > 1 || trattiSettimana(lun).length > 1 ? esc(lbl) : "Numero"}</label>${S.role === "admin" ? `<input id="${id}" type="number" min="0" step="1" inputmode="numeric" value="${esc(v)}" data-em="${k}" placeholder="0">` : `<b>${+v || 0}</b>`}</div>`; }).join("")}</div>`;
     } else {
       const m0 = monthStart(S.monthOff), m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 0); fine = ymd(m1);
-      voci = [box("Mese", m0.toLocaleDateString("it-IT", { month: "long", year: "numeric" }), contaPeriodo(ymd(m0), fine)), box(`Da inizio ${m0.getFullYear()}`, "dal 1° gennaio", contaPeriodo(`${m0.getFullYear()}-01-01`, fine))];
+      voci = [box("Mese", m0.toLocaleDateString("it-IT", { month: "long", year: "numeric" }), contaPeriodo(ymd(m0), fine)), box(`Da inizio ${m0.getFullYear()}`, dalLbl(`${m0.getFullYear()}-01-01`, "dal 1° gennaio"), contaPeriodo(`${m0.getFullYear()}-01-01`, fine))];
     }
+    if (fine < CONTA_DAL) return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">Il conteggio parte dal 1° dicembre 2026.</p></section>`;
     const nota = fine >= t ? `Conteggio aggiornato a oggi, ${fmtDay(t, { day: "numeric", month: "long" })}` : `Conteggio fino al ${fmtNum(fine)}`;
     return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">${nota}</p>
       <div class="cont-grid${voci.length === 2 ? " due" : ""}">${voci.join("")}</div>${emerg}</section>`;
+  }
+  // Tratti della settimana per le emergenze: uno solo, o due se la settimana è a cavallo di due mesi ([chiave, etichetta])
+  function trattiSettimana(lun) {
+    const dom = addDays(lun, 6), f = (d) => fmtDay(ymd(d), { day: "numeric", month: "short" });
+    if (dom.getMonth() === lun.getMonth()) return [[ymd(lun), `${f(lun)} – ${f(dom)}`]];
+    const p1 = new Date(dom.getFullYear(), dom.getMonth(), 1), u = addDays(p1, -1);
+    return [[ymd(lun), +u === +lun ? f(lun) : `${f(lun)} – ${f(u)}`], [ymd(p1), +p1 === +dom ? f(p1) : `${f(p1)} – ${f(dom)}`]];
   }
   async function salvaEmergenze(lun, val) {
     const n = val === "" ? 0 : Math.max(0, Math.floor(+val || 0)), sett = { ...(S.emergenze || {}) };
@@ -4472,7 +4485,9 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); S.lettiPronti = true; if (S.ready) render(); allineaPresto(); });
     db.collection("storico").onSnapshot((s) => { S.storico = toMap(s); S.stoPronto = true; if (S.ready && S.tab === "letti") render(); allineaPresto(); });
     db.doc("config/letti").onSnapshot((d) => { S.cfgLetti = d.exists ? d.data() : {}; if (S.ready && S.tab === "letti") render(); });
-    db.doc("config/emergenze").onSnapshot((d) => { S.emergenze = (d.exists ? d.data() : {}).settimane || {}; if (S.ready && S.tab === "settimana" && document.activeElement?.id !== "em-sett") render(); });
+    db.doc("config/emergenze").onSnapshot((d) => { S.emergenze = { ...((d.exists ? d.data() : {}).settimane || {}) };
+      // Settimana 30 nov – 6 dic 2026: il numero era stato scritto sul lunedì ma le procedure sono di dicembre (inizio attività)
+      if (S.emergenze["2026-11-30"] && !S.emergenze["2026-12-01"]) { S.emergenze["2026-12-01"] = S.emergenze["2026-11-30"]; } delete S.emergenze["2026-11-30"]; if (S.ready && S.tab === "settimana" && !document.activeElement?.dataset?.em) render(); });
     ["programma", "esecuzione", "attesa"].forEach((k) => db.collection(k).onSnapshot((s) => {
       S[k] = toMap(s);
       if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); } }
