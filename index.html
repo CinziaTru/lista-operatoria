@@ -2399,13 +2399,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   // Paziente esterno scritto a mano in Letti: si collega alla sua scheda (stesso cognome e nome, non operato) o se ne crea una in bozza,
   // così poi si può programmare in sala operatoria
-  async function schedaEsterna(d) {
+  // idFisso: per i letti già occupati si usa un codice legato al ricovero, così PC e iPhone creano la stessa scheda e non due
+  async function schedaEsterna(d, idFisso = "") {
     const c = maiusc(d.cognome), n = maiusc(d.nome); if (!c) return "";
     const gia = Object.entries(S.attesa).find(([, a]) => maiusc(a.cognome) === c && maiusc(a.nome) === n && a.stato !== "eseguito"); if (gia) return gia[0];
-    const ref = S.db.collection("attesa").doc();
+    const ref = idFisso ? S.db.doc("attesa/" + idFisso) : S.db.collection("attesa").doc();
     await ref.set({ cognome: c, nome: n, procedura: maiusc(d.procedura), ingresso: d.ingresso || "", inserito: ymd(today0()), stato: "attesa", classe: "", regime: "", visita: "", bozza: true,
       origine: "inserimento da Letti", verifica: "SCHEDA CREATA DA LETTI (PAZIENTE ESTERNO): COMPLETARE I DATI", updatedAt: Date.now(), updatedBy: S.uid });
     return ref.id;
+  }
+  // All'apertura (e quando arrivano letti sincronizzati): i pazienti scritti a mano nei letti prima di questa funzione ricevono la loro scheda
+  let schedeLettiInCorso = false;
+  async function schedeLettiEsterni() {
+    if (S.role !== "admin" || !S.ready || schedeLettiInCorso) return;
+    const daFare = Object.entries(S.letti || {}).filter(([, b]) => !b.attesaId && b.cognome && !b.cchped); if (!daFare.length) return;
+    schedeLettiInCorso = true;
+    try { for (const [lid, b] of daFare) { const id = await schedaEsterna(b, "est-" + ricDi(b)); if (id && !S.letti[lid]?.attesaId) await salvaLetto(lid, { ...S.letti[lid], attesaId: id }); } }
+    catch (e) { console.warn("schede letti", e); } finally { schedeLettiInCorso = false; }
   }
   // Scheda corretta: il letto in cui si trova il paziente prende cognome, nome e intervento aggiornati (stessa permanenza nello storico)
   async function allineaLetto(id, a) {
@@ -4499,7 +4509,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     let pending = 3;
     const toMap = (snap) => Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
     const lost = () => toast("Collegamento alla lista interrotto. Ricarica la pagina.");
-    db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); S.lettiPronti = true; if (S.ready) render(); allineaPresto(); });
+    db.collection("letti").onSnapshot((s) => { S.letti = toMap(s); S.lettiPronti = true; if (S.ready) { render(); setTimeout(schedeLettiEsterni, 800); } allineaPresto(); });
     db.collection("storico").onSnapshot((s) => { S.storico = toMap(s); S.stoPronto = true; if (S.ready && S.tab === "letti") render(); allineaPresto(); });
     db.doc("config/letti").onSnapshot((d) => { S.cfgLetti = d.exists ? d.data() : {}; if (S.ready && S.tab === "letti") render(); });
     db.doc("config/emergenze").onSnapshot((d) => { S.emergenze = { ...((d.exists ? d.data() : {}).settimane || {}) };
@@ -4507,7 +4517,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (S.emergenze["2026-11-30"] && !S.emergenze["2026-12-01"]) { S.emergenze["2026-12-01"] = S.emergenze["2026-11-30"]; } delete S.emergenze["2026-11-30"]; if (S.ready && S.tab === "settimana" && !document.activeElement?.dataset?.em) render(); });
     ["programma", "esecuzione", "attesa"].forEach((k) => db.collection(k).onSnapshot((s) => {
       S[k] = toMap(s);
-      if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); } }
+      if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); setTimeout(schedeLettiEsterni, 1300); } }
       render();
     }, lost));
     db.doc("config/chirurghi").onSnapshot((d) => {
