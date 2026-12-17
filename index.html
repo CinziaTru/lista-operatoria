@@ -4175,18 +4175,21 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (a.altro) es.push(a.altro.toUpperCase());
     return es.join(", ");
   };
-  // Farmaci da sospendere, dalla tabella della terapia nella scheda: colonna SOSPENSIONE (e note), es. "SÌ – STOP 7 GG PRIMA".
-  // Data di sospensione calcolata dal giorno di ingresso.
+  // Farmaci da sospendere, dalla tabella della terapia nella scheda: colonna SOSPENSIONE (e note). Vale qualsiasi cosa scritta che non sia "NO":
+  // giorni/ore prima ("SÌ – STOP 7 GG", "SOSP. 5 GG", "5 gg prima") → data calcolata dal giorno di ingresso; una data ("10/12") → "dal 10/12"; altro testo → riportato com'è.
   const farmaciDaSospendere = (p) => {
     const a = (p?.attesaId && S.attesa[p.attesaId]) || {};
     return (a.farmaci || []).filter((r) => r && r[0]).map((r) => {
-      const t = `${r[2] || ""} ${r[3] || ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-      if (!t || /^NO\b/.test(t) || !/^SI\b|STOP|SOSPEN/.test(t)) return null;
-      const g = t.match(/(\d+)\s*(GG|GIORN|G\b)/), h = t.match(/(\d+)\s*(ORE|H\b)/);
-      const giorni = g ? +g[1] : h ? Math.ceil(+h[1] / 24) : null;
-      const quanto = g ? `${g[1]} gg` : h ? `${h[1]} ore` : "";
-      if (!quanto) return `${r[0]} (tempi non indicati)`;
-      return `${r[0]} ${quanto} prima${a.ingresso && giorni != null ? ` (dal ${addDays(parse(a.ingresso), -giorni).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })})` : " dell'ingresso"}`;
+      const so = String(r[2] || "").trim(), no = String(r[3] || "").trim(), U = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+      const t = U(`${so} ${no}`).trim();
+      if (!so && !/STOP|SOSP/.test(U(no))) return null; // colonna vuota e note che non parlano di sospensione
+      if (/^(NO|NON)\b/.test(U(so))) return null;
+      const g = t.match(/(\d+)\s*(GG|GIORN|G\b)/), h = t.match(/(\d+)\s*(ORE|H\b)/), d = t.match(/\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/);
+      if (g || h) { const giorni = g ? +g[1] : Math.ceil(+h[1] / 24), quanto = g ? `${g[1]} gg` : `${h[1]} ore`, ing = ingressoRef(p) || a.ingresso;
+        return `${r[0]} ${quanto} prima${ing ? ` (dal ${addDays(parse(ing), -giorni).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })})` : " dell'ingresso"}`; }
+      if (d) return `${r[0]} dal ${d[1].padStart(2, "0")}/${d[2].padStart(2, "0")}`;
+      if (/^(SI|SOSP\w*\.?|STOP)$/.test(U(so))) return `${r[0]} (tempi non indicati)`;
+      return `${r[0]} (${so || no})`;
     }).filter(Boolean);
   };
   // Nessun farmaco da sospendere: solo se la scheda dice qualcosa sulla terapia (farmaci elencati o "terapia: NO"); altrimenti lo si segnala
@@ -4292,7 +4295,9 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
               yy += nome.length * 3.5;
               const aR = (p.attesaId && S.attesa[p.attesaId]) || p;
               const det = wrap([ric ? natoIl(aR).toUpperCase() : "", ric && aR.cf ? "CF " + aR.cf : "", ric ? (aR.diagnosi || []).filter(Boolean).join(" ") : "", [p.procedura, p.procedura2].filter(Boolean).join(" "), medicoRef(p) ? cognomeMedico(medicoRef(p)) : "", ingressoRef(p) ? "INGRESSO " + fmtNum(ingressoRef(p)) : "", kind === "week" || ric ? esamiCuore(p) : "", ric ? esamiPreop(p) : "", ric ? (farmaciDaSospendere(p).length ? "SOSPENDERE " + farmaciDaSospendere(p).join(", ") : rigaNessunFarmaco(p)) : "", ric ? telefoniRef(p) : "", ric && aR.riabilitazione ? "RIABILITAZIONE " + lines(aR.riabilitazione).join(" ") : ""].filter(Boolean).join(" · "), 7, "normal", cw - 6).slice(0, ric ? 5 : 3);
-              txt(det, x + 3, yy, 7, "normal", acc); yy += det.length * 3.1 + 1.6;
+              txt(det, x + 3, yy, 7, "normal", acc); yy += det.length * 3.1 + 0.4;
+              if (ric) { const fs = farmaciDaSospendere(p); if (fs.length) { const so = wrap("SOSPENDERE: " + fs.join(" · "), 7, "bold", cw - 6).slice(0, 2); txt(so, x + 3, yy, 7, "bold", [156, 47, 28]); yy += so.length * 3.1; } }
+              yy += 1.2;
             });
           });
           if (tagliati) txt(`+ altri ${tagliati} interventi LP (vedi app)`, x + 3, y + shLP - 3, 7, "bold", viola);
