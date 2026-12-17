@@ -303,7 +303,8 @@ button.mslot { cursor: pointer; }
 .wl { display: grid; gap: 10px; }
 .contatore h3 { margin: 0 0 2px; }
 .cont-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-.cont-grid.due { grid-template-columns: repeat(2, 1fr); }
+.cont-alt { font: inherit; color: inherit; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.cont-box .cont-hint { font-size: 11px; opacity: .8; font-style: italic; }
 .cont-em-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: var(--fs-sm); }
 .cont-em-tit { margin: 0; }
 .cont-em { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: center; }
@@ -1340,7 +1341,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return `<article class="slot${p?.cchped ? " slot-cchped" : ""}${changed ? " changed" : ""}${p?.bozza ? " draft" : ""}${sl.lp ? " slot-lp" : sl.extra ? " slot-ssn" : ""}">
       <div class="time"><b class="${sl.ora.length > 5 ? "long" : ""}">${sl.ora}</b><span>${sl.label}</span></div>
       <div class="main">${p?.cchped ? `<div class="row1"><span class="paz">${CCHPED}</span><span class="pill cchped">Cardiochirurgia pediatrica</span></div>` : p ? `
-        <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}${p.escludi ? `<span class="pill mark">Escluso dal conteggio</span>` : ""}</div>
+        <div class="row1"><span class="paz"${p.attesaId && S.attesa[p.attesaId] ? ` data-paz="${esc(p.attesaId)}" title="Doppio tocco: apri la scheda"` : ""}>${esc(pazNome(p))}${pazLP(p, sl.lp) ? `<span class="lp-tag">LP</span>` : ""}</span>${stato ? `<span class="pill st-${stato}">${STATI[stato]}</span>` : ""}${p.bozza ? `<span class="pill bozza">Bozza</span>` : ""}${p.percutanea ? `<span class="pill sala">Percutanea</span>` : ""}${p.escludi ? `<span class="pill mark">Escluso dal conteggio</span>` : ""}</div>
         ${pazMeta(p) ? `<div class="meta">${esc(pazMeta(p))}</div>` : ""}
         <div class="proc">${p.sala ? `<span class="pill sala">Sala ${esc(p.sala)}</span> ` : ""}${esc(p.procedura || "Procedura da definire")}${accVis(p.accesso) ? ` · <span class="acc">${esc(p.accesso)}</span>` : ""}</div>
         <div class="meta">${chirList(p).some(Boolean) ? chirList(p).map((n, i) => (n ? `${ROMANI[i]} chirurgo: <strong>${esc(n)}</strong>` : "")).filter(Boolean).join(" · ") : "Chirurghi da assegnare"}${p.note ? ` · ${esc(p.note)}` : ""}</div>`
@@ -1502,32 +1503,37 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const minData = (a, b) => (a < b ? a : b);
   // Il reparto lavora qui dal 1° dicembre 2026: prima di questa data non si conta nulla
   const CONTA_DAL = "2026-12-01";
-  function contaTerminati(dal, al) {
+  // Interventi terminati tra due date: le percutanee (casella PERCUTANEA) si contano a parte; "Escludi da conteggio" toglie lo slot da tutto
+  function contaTerminati(dal, al, perc = false) {
     let n = 0;
-    Object.keys(S.esecuzione || {}).forEach((d) => { if (d < dal || d > al) return; Object.keys(S.esecuzione[d] || {}).forEach((k) => { if (statoSlot(d, k) === "concluso" && !S.programma[d]?.slots?.[k]?.escludi) n++; }); });
+    Object.keys(S.esecuzione || {}).forEach((d) => { if (d < dal || d > al) return; Object.keys(S.esecuzione[d] || {}).forEach((k) => { const p = S.programma[d]?.slots?.[k];
+      if (statoSlot(d, k) === "concluso" && !p?.escludi && !!p?.percutanea === perc) n++; }); });
     return n;
   }
   const contaEmergenze = (dal, al) => Object.entries(S.emergenze || {}).reduce((n, [lun, v]) => n + (lun >= dal && lun <= al ? +v || 0 : 0), 0);
-  function contaPeriodo(dal, al) { if (dal < CONTA_DAL) dal = CONTA_DAL; const t = minData(al, ymd(today0())); if (t < dal) return { tot: 0, em: 0 }; const em = contaEmergenze(dal, t); return { tot: contaTerminati(dal, t) + em, em }; }
+  function contaPeriodo(dal, al) { if (dal < CONTA_DAL) dal = CONTA_DAL; const t = minData(al, ymd(today0())); if (t < dal) return { tot: 0, em: 0, perc: 0 };
+    const em = contaEmergenze(dal, t); return { tot: contaTerminati(dal, t) + em, em, perc: contaTerminati(dal, t, true) }; }
   const dalLbl = (dal, txt) => (dal < CONTA_DAL ? "dal 1° dic 2026, inizio attività" : txt);
+  // Tre riquadri in Settimana e in Mese: settimana · da inizio mese (tenendo premuto: da inizio anno) · percutanee CCH dello stesso periodo del riquadro centrale
   function contatoreHtml(vista) {
-    const t = ymd(today0()), box = (l, sub, c) => `<div class="cont-box"><b>${c.tot}</b><span>${l}</span><small>${sub}</small>${c.em ? `<small class="cont-di">di cui ${c.em} in emergenza</small>` : ""}</div>`;
-    let voci, emerg = "", fine;
-    if (vista === "week") {
-      const lun = weekStart(S.week), dom = addDays(lun, 6), l = ymd(lun); fine = ymd(dom);
-      const m1 = ymd(new Date(dom.getFullYear(), dom.getMonth(), 1)), a1 = `${dom.getFullYear()}-01-01`, nomeM = dom.toLocaleDateString("it-IT", { month: "long" });
-      voci = [box("Settimana", `${fmtDay(l, { day: "numeric", month: "short" })} – ${fmtDay(fine, { day: "numeric", month: "short" })}`, contaPeriodo(l, fine)),
-        box(`Da inizio ${nomeM}`, dalLbl(m1, "dal 1° del mese"), contaPeriodo(m1, fine)), box(`Da inizio ${dom.getFullYear()}`, dalLbl(a1, "dal 1° gennaio"), contaPeriodo(a1, fine))];
-      emerg = l > t || fine < CONTA_DAL ? "" : `<div class="cont-em-box"><p class="cont-em-tit"><strong>Procedure in emergenza fuori programma</strong> <span class="opt">(notte o festivi, questa settimana)</span></p>${trattiSettimana(lun).filter(([k]) => k <= t && k >= CONTA_DAL).map(([k, lbl], i, arr) => { const v = S.emergenze?.[k] || "", id = "em-" + k;
+    const t = ymd(today0()), f = (d) => fmtDay(d, { day: "numeric", month: "short" });
+    const box = (l, sub, n, em, alt) => `<${alt ? `button type="button" data-cont-alt title="Tieni premuto per passare a ${S.contAnno ? "da inizio mese" : "da inizio anno"}"` : "div"} class="cont-box${alt ? " cont-alt" : ""}"><b>${n}</b><span>${l}</span><small>${sub}</small>${em ? `<small class="cont-di">di cui ${em} in emergenza</small>` : ""}${alt ? `<small class="cont-hint">tieni premuto: ${S.contAnno ? "mese" : "anno"}</small>` : ""}</${alt ? "button" : "div"}>`;
+    // Settimana: quella visualizzata in vista Settimana, quella in corso in vista Mese; mese/anno: quello dell'ultimo giorno della settimana o il mese visualizzato
+    const lun = vista === "week" ? weekStart(S.week) : weekStart(0), dom = addDays(lun, 6), l = ymd(lun), finS = ymd(dom);
+    const rif = vista === "week" ? dom : monthStart(S.monthOff), fine = vista === "week" ? finS : ymd(new Date(rif.getFullYear(), rif.getMonth() + 1, 0));
+    const dal = S.contAnno ? `${rif.getFullYear()}-01-01` : ymd(new Date(rif.getFullYear(), rif.getMonth(), 1));
+    const lblC = S.contAnno ? `Da inizio ${rif.getFullYear()}` : `Da inizio ${rif.toLocaleDateString("it-IT", { month: "long" })}`;
+    const sett = contaPeriodo(l, finS), cent = contaPeriodo(dal, fine);
+    const voci = [box(vista === "week" ? "Settimana" : "Questa settimana", `${f(l)} – ${f(finS)}`, sett.tot, sett.em),
+      box(lblC, dalLbl(dal, S.contAnno ? "dal 1° gennaio" : "dal 1° del mese"), cent.tot, cent.em, true),
+      box("Percutanee CCH", `${S.contAnno ? "da inizio anno" : "da inizio mese"}`, cent.perc, 0, true)];
+    let emerg = "";
+    if (vista === "week") emerg = l > t || finS < CONTA_DAL ? "" : `<div class="cont-em-box"><p class="cont-em-tit"><strong>Procedure in emergenza fuori programma</strong> <span class="opt">(notte o festivi, questa settimana)</span></p>${trattiSettimana(lun).filter(([k]) => k <= t && k >= CONTA_DAL).map(([k, lbl], i, arr) => { const v = S.emergenze?.[k] || "", id = "em-" + k;
         return `<div class="cont-em"><label for="${id}">${arr.length > 1 || trattiSettimana(lun).length > 1 ? esc(lbl) : "Numero"}</label>${S.role === "admin" ? `<input id="${id}" type="number" min="0" step="1" inputmode="numeric" value="${esc(v)}" data-em="${k}" placeholder="0">` : `<b>${+v || 0}</b>`}</div>`; }).join("")}</div>`;
-    } else {
-      const m0 = monthStart(S.monthOff), m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 0); fine = ymd(m1);
-      voci = [box("Mese", m0.toLocaleDateString("it-IT", { month: "long", year: "numeric" }), contaPeriodo(ymd(m0), fine)), box(`Da inizio ${m0.getFullYear()}`, dalLbl(`${m0.getFullYear()}-01-01`, "dal 1° gennaio"), contaPeriodo(`${m0.getFullYear()}-01-01`, fine))];
-    }
     if (fine < CONTA_DAL) return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">Il conteggio parte dal 1° dicembre 2026.</p></section>`;
     const nota = fine >= t ? `Conteggio aggiornato a oggi, ${fmtDay(t, { day: "numeric", month: "long" })}` : `Conteggio fino al ${fmtNum(fine)}`;
-    return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">${nota}</p>
-      <div class="cont-grid${voci.length === 2 ? " due" : ""}">${voci.join("")}</div>${emerg}</section>`;
+    return `<section class="card contatore" aria-label="Interventi terminati"><h3>Interventi terminati</h3><p class="muted" style="margin:0">${nota} · le percutanee sono contate a parte</p>
+      <div class="cont-grid">${voci.join("")}</div>${emerg}</section>`;
   }
   // Tratti della settimana per le emergenze: uno solo, o due se la settimana è a cavallo di due mesi ([chiave, etichetta])
   function trattiSettimana(lun) {
@@ -2386,9 +2392,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const a = fd.get("modo") === "lista" ? S.attesa[pid] : null;
       const dati = a ? { attesaId: pid, cognome: a.cognome || "", nome: a.nome || "", procedura: a.procedura || "", ingresso: a.ingresso && a.ingresso <= t ? a.ingresso : t }
         : { ...datiPazMano(fd, {}), ingresso: fd.get("ingresso") || t };
+      if (!a) dati.attesaId = await schedaEsterna(dati);
       await salvaLetto(lid, { ...dati, ...datiLetto(fd, l), dal: t });
       toast(`${pazNome(dati)} → ${lettoDi(lid).nome}`);
     }, (form) => { $("#nl-salva", form)?.addEventListener("click", () => salvaNumeroLetto(l, form)); form.addEventListener("change", (e) => { if (e.target.name !== "modo") return; $("#lt-lista", form).hidden = e.target.value !== "lista"; $("#lt-mano", form).hidden = e.target.value !== "mano"; form.dispatchEvent(new Event("input")); }); });
+  }
+  // Paziente esterno scritto a mano in Letti: si collega alla sua scheda (stesso cognome e nome, non operato) o se ne crea una in bozza,
+  // così poi si può programmare in sala operatoria
+  async function schedaEsterna(d) {
+    const c = maiusc(d.cognome), n = maiusc(d.nome); if (!c) return "";
+    const gia = Object.entries(S.attesa).find(([, a]) => maiusc(a.cognome) === c && maiusc(a.nome) === n && a.stato !== "eseguito"); if (gia) return gia[0];
+    const ref = S.db.collection("attesa").doc();
+    await ref.set({ cognome: c, nome: n, procedura: maiusc(d.procedura), ingresso: d.ingresso || "", inserito: ymd(today0()), stato: "attesa", classe: "", regime: "", visita: "", bozza: true,
+      origine: "inserimento da Letti", verifica: "SCHEDA CREATA DA LETTI (PAZIENTE ESTERNO): COMPLETARE I DATI", updatedAt: Date.now(), updatedBy: S.uid });
+    return ref.id;
+  }
+  // Scheda corretta: il letto in cui si trova il paziente prende cognome, nome e intervento aggiornati (stessa permanenza nello storico)
+  async function allineaLetto(id, a) {
+    const lid = Object.keys(S.letti || {}).find((k) => S.letti[k]?.attesaId === id); if (!lid) return;
+    const b = S.letti[lid], nuovi = { cognome: maiusc(a.cognome), nome: maiusc(a.nome), procedura: maiusc(a.procedura) || b.procedura || "" };
+    if (nuovi.cognome !== b.cognome || nuovi.nome !== (b.nome || "") || nuovi.procedura !== (b.procedura || "")) await salvaLetto(lid, { ...b, ...nuovi });
   }
   // Campi del paziente scritto a mano (non in lista d'attesa)
   const campiPazMano = (b, nuovo) => `<div class="grid2">${field("cognome", "Cognome", b.cognome || "", 'autocomplete="off" data-req="Cognome"')}${field("nome", "Nome", b.nome || "", 'autocomplete="off"')}</div>
@@ -2416,7 +2439,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           ${l.area === "altri" ? "" : `<option value="__altri">In attesa presso altro reparto</option>`}</select></div>
         <div class="loc-bar"><button type="button" class="btn" id="lt-sposta">Sposta</button></div></div>
       <div class="bar"><button type="button" class="btn danger" id="lt-dimetti">${tx.libera}</button><span class="spacer"></span><button type="button" class="btn" data-cancel>Chiudi</button><button type="submit" class="btn primary">Salva</button></div></form>`,
-    async (fd) => { await salvaLetto(lid, { ...b, ...(b.attesaId ? {} : datiPazMano(fd, b)), ...datiLetto(fd, l) }); toast("Aggiornato"); },
+    async (fd) => { const dati = { ...b, ...(b.attesaId ? {} : datiPazMano(fd, b)), ...datiLetto(fd, l) }; if (!dati.attesaId) dati.attesaId = await schedaEsterna(dati);
+      await salvaLetto(lid, dati); toast("Aggiornato"); },
     (form) => {
       $("#nl-salva", form)?.addEventListener("click", () => salvaNumeroLetto(l, form));
       $("#lt-sposta", form).addEventListener("click", async () => {
@@ -3261,6 +3285,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       </fieldset>
       <div class="field"><label for="note">Note <span class="opt">(compaiono nel riepilogo del giorno)</span></label><textarea id="note" name="note">${esc(p.note)}</textarea>
         <div class="note-sugg" id="p-note-sugg" hidden></div></div>
+      <label class="check"><input type="checkbox" name="percutanea" ${p.percutanea ? "checked" : ""}> PERCUTANEA <span class="opt">(contata a parte, nel riquadro Percutanee CCH)</span></label>
       <label class="check"><input type="checkbox" name="escludi" ${p.escludi ? "checked" : ""}> Escludi da conteggio <span class="opt">(procedura in sala che non conta come nuovo intervento)</span></label>
       ${S.programma[date]?.slots?.[k] ? `<div class="prog-pan" id="sp-pan" hidden><strong>Sposta in un'altra seduta</strong>
         ${campoData("sp_data", "Nuova seduta", "", false, true)}
@@ -3294,7 +3319,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
       const prima = daLista && altrove(attesaId);
       if (prima && S.programma[prima.dataProgrammata]?.slots?.[prima.slot]?.attesaId === attesaId) await saveSlot(prima.dataProgrammata, prima.slot, null);
-      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza, ...(fd.get("sala") ? { sala: fd.get("sala") } : {}), ...(fd.get("escludi") ? { escludi: true } : {}) });
+      await saveSlot(date, k, { attesaId, ...paz, procedura, chirurghi: chir, note, medico: medico || medicoRef({ attesaId }), urgente, bozza, ...(fd.get("sala") ? { sala: fd.get("sala") } : {}), ...(fd.get("escludi") ? { escludi: true } : {}), ...(fd.get("percutanea") ? { percutanea: true } : {}) });
       toast((bozza ? "Bozza salvata" : "Intervento confermato") + (daLista ? (prima ? ` · spostato dal ${fmtNum(prima.dataProgrammata)}` : "") : " · scheda creata in lista d'attesa"));
     }, (form, check) => {
       form.addEventListener("change", (e) => {
@@ -3975,14 +4000,15 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (ch && !nomeInElenco(ch)) { $(".req-msg", form).textContent = `Medico proponente: ${ch.toUpperCase()} non è nell'elenco dei chirurghi. Sceglilo dai suggerimenti (o aggiungilo in Dati → Chirurghi).`; throw { code: "silent" }; }
       if (ch) form.elements.medico.value = nomeInElenco(ch);
       // la data di ingresso è il ricovero: deve venire dopo la data del modulo (giorno dell'inserimento in lista), salvo ricovero urgente
-      const ing = fd.get("ingresso"), mod = fd.get("visita") || fd.get("inserito");
-      if (ing && mod && ing <= mod && !fd.get("urgente")) { $(".req-msg", form).textContent = `Data di ingresso ${fmtNum(ing)}: deve essere dopo la data del modulo (${fmtNum(mod)}), che è il giorno dell'inserimento in lista, non del ricovero.`; throw { code: "silent" }; }
+      // o paziente esterno senza modulo (scheda creata da Letti o dalla sala: l'ingresso può essere lo stesso giorno della scheda)
+      const ing = fd.get("ingresso"), mod = fd.get("visita") || fd.get("inserito"), esterno = !!a.origine && !fd.get("visita");
+      if (ing && mod && ing <= mod && !fd.get("urgente") && !esterno) { $(".req-msg", form).textContent = `Data di ingresso ${fmtNum(ing)}: deve essere dopo la data del modulo (${fmtNum(mod)}), che è il giorno dell'inserimento in lista, non del ricovero.`; throw { code: "silent" }; }
       // il campo "preventivo" (modulo Preventivi LP) resta perché si parte dalla scheda intera: non ricostruirla campo per campo
       const ora = (id && S.attesa[id]) || a, linkedOra = ora.stato === "programmato" && !!ora.dataProgrammata;
       const body = { ...(id ? clone(ora) : { stato: "attesa", dataProgrammata: null, slot: null }), ...readScheda(new FormData(form), form), bozza, updatedAt: Date.now(), updatedBy: S.uid };
       if (a?.medico && a.medico !== body.medico && !a.medico_orig) body.medico_orig = a.medico;
       if (!linkedOra) { body.stato = fd.get("stato") === "eseguito" ? "eseguito" : "attesa"; body.dataEsecuzione = body.stato === "eseguito" ? fd.get("dataEsecuzione") || null : null; }
-      if (id) await S.db.doc("attesa/" + id).set(body); else await S.db.collection("attesa").add(body);
+      if (id) { await S.db.doc("attesa/" + id).set(body); await allineaLetto(id, body); } else await S.db.collection("attesa").add(body);
       toast(bozza ? "Bozza salvata" : id ? "Paziente aggiornato" : "Paziente aggiunto");
       if (inRevisione(id)) { S.revPos++; setTimeout(prossimaRevisione, 250); }
     }, (form, check) => {
@@ -3990,7 +4016,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       // FUP → lista d'attesa: la scheda resta com'è, entra in lista oggi come bozza e si riapre con i campi obbligatori della lista
       $("#fup-lista", form)?.addEventListener("click", async () => {
         const body = { ...clone(S.attesa[id]), ...readScheda(new FormData(form), form), fup: false, bozza: true, stato: "attesa", inserito: ymd(today0()), updatedAt: Date.now(), updatedBy: S.uid };
-        try { await S.db.doc("attesa/" + id).set(body); } catch (e) { toast(writeError(e)); return; }
+        try { await S.db.doc("attesa/" + id).set(body); await allineaLetto(id, body); } catch (e) { toast(writeError(e)); return; }
         toast(`${pazNome(body)} in lista d'attesa: completa la scheda`); S.wlGroup = "tutti"; setTimeout(() => { render(); sheetAttesa(id); }, 150);
       });
       (pre?._incerti || []).forEach((k) => {
@@ -4305,6 +4331,13 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   // Conta e filtra: ogni scelta aggiorna subito numero ed elenco (senza ridisegnare la pagina, così il campo resta attivo)
   ["input", "change"].forEach((ev) => $("#app").addEventListener(ev, (e) => { const f = e.target.closest?.("#wl-filtri"); if (f) leggiFiltri(f); }));
   $("#app").addEventListener("submit", (e) => { if (e.target.id === "wl-filtri") e.preventDefault(); });
+  // Contatore: tenendo premuto il riquadro centrale (o le percutanee) si passa da "da inizio mese" a "da inizio anno" e viceversa
+  let contTimer = 0, contFatto = false;
+  const contCambia = () => { S.contAnno = !S.contAnno; const c = $(".contatore"); if (c) c.outerHTML = contatoreHtml(S.cal === "month" ? "month" : "week"); };
+  $("#app").addEventListener("pointerdown", (e) => { if (!e.target.closest?.("[data-cont-alt]")) return; contFatto = false; clearTimeout(contTimer); contTimer = setTimeout(() => { contFatto = true; contCambia(); navigator.vibrate?.(15); }, 550); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => $("#app").addEventListener(ev, () => clearTimeout(contTimer)));
+  $("#app").addEventListener("contextmenu", (e) => { if (e.target.closest?.("[data-cont-alt]")) e.preventDefault(); });
+  $("#app").addEventListener("click", (e) => { if (e.target.closest?.("[data-cont-alt]") && e.detail === 0) contCambia(); }); // da tastiera: Invio o spazio
   $("#app").addEventListener("change", (e) => { if (e.target.dataset?.em) salvaEmergenze(e.target.dataset.em, e.target.value).catch((err) => toast(writeError(err))); });
   $("#app").addEventListener("toggle", (e) => { if (e.target.classList?.contains("filtri-lista")) S.wlFOpen = e.target.open; }, true);
   $("#app").addEventListener("submit", async (e) => {
