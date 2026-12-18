@@ -3322,7 +3322,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         // Crea la scheda nella lista d'attesa e archivio, già collegata a questo slot
         const ref = S.db.collection("attesa").doc();
         await ref.set({ cognome: paz.cognome.toUpperCase(), nome: paz.nome.toUpperCase(), nascita: paz.nascita, codice: paz.codice.toUpperCase(), accesso: accVis(paz.accesso),
-          procedura: procedura.toUpperCase(), medico, urgente, note: note.toUpperCase(), chirurgo: chir[0] || "", classe: "", regime: sl.lp ? "SOLV" : "", visita: "", inserito: ymd(today0()),
+          procedura: procedura.toUpperCase(), medico, urgente, note: note.toUpperCase(), chirurgo: chir[0] || "", classe: "A", regime: sl.lp ? "SOLV" : "", visita: "", inserito: ymd(today0()),
           stato: "programmato", dataProgrammata: date, slot: k, bozza: true, origine: "inserimento manuale",
           verifica: "SCHEDA CREATA DA INSERIMENTO MANUALE IN PROGRAMMAZIONE: COMPLETARE I DATI", updatedAt: Date.now(), updatedBy: S.uid });
         attesaId = ref.id;
