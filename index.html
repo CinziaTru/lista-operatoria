@@ -2417,6 +2417,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     try { for (const [lid, b] of daFare) { const id = await schedaEsterna(b, "est-" + ricDi(b)); if (id && !S.letti[lid]?.attesaId) await salvaLetto(lid, { ...S.letti[lid], attesaId: id }); } }
     catch (e) { console.warn("schede letti", e); } finally { schedeLettiInCorso = false; }
   }
+  // Schede da inserimento manuale in urgenza (Programma) rimaste senza priorità: priorità A · 30 gg
+  async function prioritaUrgenze() {
+    if (S.role !== "admin" || !S.ready) return;
+    for (const [id, a] of Object.entries(S.attesa).filter(([, a]) => a.origine === "inserimento manuale" && !a.classe && !a.fup))
+      try { await S.db.doc("attesa/" + id).set({ ...clone(a), classe: "A", updatedAt: Date.now(), updatedBy: S.uid }); } catch (e) { console.warn("priorità urgenze", e); return; }
+  }
   // Scheda corretta: il letto in cui si trova il paziente prende cognome, nome e intervento aggiornati (stessa permanenza nello storico)
   async function allineaLetto(id, a) {
     const lid = Object.keys(S.letti || {}).find((k) => S.letti[k]?.attesaId === id); if (!lid) return;
@@ -3993,7 +3999,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       ${inRevisione(id) ? `<div class="banner info rev-bar"><p><strong>Revisione bozze: ${S.revPos + 1} di ${S.revisione.length}</strong> · completa e premi Conferma, oppure salta alla prossima.</p><button type="button" class="btn small" id="rev-salta">Salta →</button></div>` : ""}
       <h2>${a.fup ? (id ? "Scheda FUP" : "Nuovo paziente FUP") : id ? "Modifica paziente" : "Nuovo paziente in lista"}</h2>
       ${strumentiScheda()}
-      ${a.fup ? (id ? `<button type="button" class="btn primary" id="fup-lista">Passa in lista d'attesa</button>` : "") : id && a.stato !== "eseguito" ? `<div id="pg-box">${progBox(a)}</div>` : ""}
+      ${a.fup ? (id ? `<button type="button" class="btn primary" id="fup-lista">Passa in lista d'attesa</button>` : "") : id && a.stato !== "eseguito" ? `<button type="button" class="btn" id="lista-fup" title="Non si opera ora: nuovo controllo a distanza">Sposta in FUP</button><div id="pg-box">${progBox(a)}</div>` : ""}
       ${pre ? `<div class="banner warn"><p><strong>Dati letti dalla foto.</strong> Controlla ogni campo con la scheda cartacea prima di confermare.${pre._incerti.length ? ` <strong>Lettura incerta:</strong> ${pre._incerti.map((k) => SCAN_FIELDS[k][0]).join(", ")}.` : ""}${pre.verifica ? ` Vedi anche <strong>Da verificare</strong>.` : ""}</p></div>
         ${pre._duplicato ? `<div class="banner warn"><p><strong>Possibile duplicato:</strong> in lista c'è già ${esc(pre._duplicato)}. Se è lo stesso paziente, unisci i dati nella scheda esistente invece di salvarne una nuova.</p></div>` : ""}` : ""}
       ${schedaFields(a)}
@@ -4028,6 +4034,15 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
         const body = { ...clone(S.attesa[id]), ...readScheda(new FormData(form), form), fup: false, bozza: true, stato: "attesa", inserito: ymd(today0()), updatedAt: Date.now(), updatedBy: S.uid };
         try { await S.db.doc("attesa/" + id).set(body); await allineaLetto(id, body); } catch (e) { toast(writeError(e)); return; }
         toast(`${pazNome(body)} in lista d'attesa: completa la scheda`); S.wlGroup = "tutti"; setTimeout(() => { render(); sheetAttesa(id); }, 150);
+      });
+      // lista d'attesa → FUP: non si opera ora, nuovo controllo a distanza. La scheda resta com'è e si riapre come FUP per il prossimo controllo
+      $("#lista-fup", form)?.addEventListener("click", async () => {
+        const cur = S.attesa[id];
+        if (cur?.stato === "programmato" && cur.dataProgrammata) { $(".req-msg", form).textContent = `${pazNome(cur)} è programmato il ${fmtNum(cur.dataProgrammata)}: toglilo prima dalla seduta, poi spostalo in FUP.`; return; }
+        const body = { ...clone(cur), ...readScheda(new FormData(form), form), fup: true, stato: "attesa", dataProgrammata: null, slot: null, inserito: ymd(today0()), updatedAt: Date.now(), updatedBy: S.uid };
+        body.bozza = !(body.diagnosi || [])[0];
+        try { await S.db.doc("attesa/" + id).set(body); await allineaLetto(id, body); } catch (e) { toast(writeError(e)); return; }
+        toast(`${pazNome(body)} spostato in FUP: indica il prossimo controllo`); S.wlGroup = "fup"; setTimeout(() => { render(); sheetAttesa(id); }, 150);
       });
       (pre?._incerti || []).forEach((k) => {
         const el = form.elements[SCAN_FIELDS[k]?.[1] || k]; const node = el && (el.closest ? el : el[0]);
@@ -4522,7 +4537,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (S.emergenze["2026-11-30"] && !S.emergenze["2026-12-01"]) { S.emergenze["2026-12-01"] = S.emergenze["2026-11-30"]; } delete S.emergenze["2026-11-30"]; if (S.ready && S.tab === "settimana" && !document.activeElement?.dataset?.em) render(); });
     ["programma", "esecuzione", "attesa"].forEach((k) => db.collection(k).onSnapshot((s) => {
       S[k] = toMap(s);
-      if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); setTimeout(schedeLettiEsterni, 1300); } }
+      if (first[k]) { first[k] = 0; if (--pending === 0) { S.ready = true; setTimeout(correggiChirurghi, 500); setTimeout(correggiEsamiCuore, 900); setTimeout(schedeLettiEsterni, 1300); setTimeout(prioritaUrgenze, 1600); } }
       render();
     }, lost));
     db.doc("config/chirurghi").onSnapshot((d) => {
