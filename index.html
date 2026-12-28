@@ -5023,7 +5023,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
 
     // Tabella 2 – importi équipe
     r.equipe.forEach((v, i) => write(cell(2, 2 + i, 1), 0, v, 10, true));
-    tick(cell(2, 7, 2));
+    tick(cell(2, 7, 1));   // personale reparto: SI (cella 1 "□ SI", cella 2 "□ NO")
 
     // Tabella 3 – altro da segnalare
     write(cell(3, 0, 1), 0, r.altro, sz('altro', 10), false);
@@ -5257,7 +5257,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (r.assicurazione === 'SI') spunte.push([0, 'ASSICURAZIONE*', 1]); else if (r.assicurazione === 'NO') spunte.push([0, 'ASSICURAZIONE*', 2]);
     spunte.push([0, 'CAMERA', 1]);
     if (r.esami.length) spunte.push([0, 'ACCERTAMENTI', 1]);
-    spunte.push([0, 'ESAME ISTOLOGICO', 2], [0, 'DISPOSITIVI (robot)', 2], [1, 'PERSONALE REPARTO', 2]);
+    spunte.push([0, 'ESAME ISTOLOGICO', 2], [0, 'DISPOSITIVI (robot)', 2], [1, 'PERSONALE REPARTO', 1]);
     for (const [p, lab, col] of spunte) {
       const riga = trova(p, lab);
       const box = pages[p].words.filter((w) => w.t.startsWith('□') && Math.abs(w.y - riga.y) < 1).sort((a, b) => a.x - b.x);
@@ -5595,7 +5595,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       '</div>' +
 
       '<div class="card pv-card"><h4>Importi équipe</h4>' +
-      row('Valori fissi', '<div class="val muted">' + ['1° operatore', '2° operatore', '3° operatore', 'anestesista', 'sala operatoria'].map((l, i) => l + ' ' + esc(r.equipe[i] || '—')).join(' · ') + ' · personale reparto ☒ NO</div>') +
+      row('Valori fissi', '<div class="val muted">' + ['1° operatore', '2° operatore', '3° operatore', 'anestesista', 'sala operatoria'].map((l, i) => l + ' ' + esc(r.equipe[i] || '—')).join(' · ') + ' · personale reparto ☒ SI</div>') +
       '</div>' +
 
       '<div class="card pv-card"><h4>Altro da segnalare</h4>' +
