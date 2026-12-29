@@ -4571,6 +4571,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
 
   // Medico richiedente e percentuali dell'équipe non stanno nel codice (che è pubblico): arrivano dai dati
   // del dispositivo (documento config/preventivi, sincronizzato e cifrato) in window.PREV_CONFIG.
+  const MODELLO_VECCHIO = 'Modello della richiesta non aggiornato: sincronizza con il PC';
   const CFG = () => (typeof window !== 'undefined' && window.PREV_CONFIG) || {};
   const NOTTI = '8';
   const DATA_RICHIESTA_DEFAULT = '01/12/2026';
@@ -4820,7 +4821,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       notti: NOTTI,
       esami, esami_auto: ea.esami, esami_dubbi: p.esami_dubbi, esami_note: has('esami_preventivo') ? [] : ea.note,
       esami_scheda: p.esami.filter((e) => !isRoutine(e)).concat(p.altro ? [p.altro] : []),
-      equipe: (CFG().equipe || ['', '', '', '', '']).slice(),
+      equipe: (CFG().equipe || ['', '', '', '', '', '']).slice(),
+      consulenti: U(CFG().consulenti || ''),
       nota_preventivo: has('nota_preventivo') ? U(extra.nota_preventivo) : U(noteAuto),
       regime_da_confermare: has('regime_da_confermare') ? !!extra.regime_da_confermare : regimeDubbio(p),
       redo: isRedo(p), sospeso: !!p.sospeso,
@@ -4969,6 +4971,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       if (!tc) throw new Error('Modello: manca la cella ' + ci + ' della riga ' + ri + ' della tabella ' + t);
       return tc;
     };
+    // modello vecchio (3° OPERATORE, senza PERFUSIONISTA): fermarsi con un messaggio chiaro
+    if (!/OPERATORE\s*REPARTO/i.test(cell(2, 4, 0).textContent)) throw new Error(MODELLO_VECCHIO);
     const para = (tc, i) => kids(tc, 'p')[i || 0];
     const el = (name) => doc.createElementNS(W, 'w:' + name);
     const setVal = (e, v) => { e.setAttributeNS(W, 'w:val', String(v)); return e; };
@@ -5023,7 +5027,9 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
 
     // Tabella 2 – importi équipe
     r.equipe.forEach((v, i) => write(cell(2, 2 + i, 1), 0, v, 10, true));
-    tick(cell(2, 7, 1));   // personale reparto: SI (cella 1 "□ SI", cella 2 "□ NO")
+    // righe 2–7: 1° operatore, 2° operatore, operatore reparto, anestesista, perfusionista, personale sala operatoria
+    tick(cell(2, 8, 2));   // personale reparto: NO (cella 1 "□ SI", cella 2 "□ NO")
+    write(cell(2, 9, 1), 0, r.consulenti, 10, true);   // consulenti/specialisti
 
     // Tabella 3 – altro da segnalare
     write(cell(3, 0, 1), 0, r.altro, sz('altro', 10), false);
@@ -5139,7 +5145,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     NOTTI, DATA_RICHIESTA_DEFAULT, PROFILI, CAMPI,
     U, normalizePatient, patientKey, isLP, regimeDubbio, detectAssicurazione, isRedo, esamiAuto, drgAuto,
     cfCheck, sortKeyData, buildRequest, warnings, normDrg, modificheDaRiportare, fitSizes, countLines, approxMeasure,
-    fillDocumentXml, mergeDocumentXml, fileName, patientsFromBackup, daListaOperatoria, pazientiListaOperatoria, patchScheda, tokens
+    MODELLO_VECCHIO, fillDocumentXml, mergeDocumentXml, fileName, patientsFromBackup, daListaOperatoria, pazientiListaOperatoria, patchScheda, tokens
   };
 });
 
@@ -5182,12 +5188,14 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     // pagina 2
     { k: 'eq0', p: 1, label: '1° OPERATORE', x: 184.5, r: 532.7, fondo: 198.7, base: 10, bold: true, righe: 1, fisso: true },
     { k: 'eq1', p: 1, label: '2° OPERATORE', x: 184.5, r: 532.7, fondo: 223.6, base: 10, bold: true, righe: 1, fisso: true },
-    { k: 'eq2', p: 1, label: '3° OPERATORE', x: 184.5, r: 532.7, fondo: 248.5, base: 10, bold: true, righe: 1, fisso: true },
+    { k: 'eq2', p: 1, label: 'OPERATORE REPARTO', x: 184.5, r: 532.7, fondo: 248.4, base: 10, bold: true, righe: 1, fisso: true },
     { k: 'eq3', p: 1, label: 'ANESTESISTA', x: 184.5, r: 532.7, fondo: 273.4, base: 10, bold: true, righe: 1, fisso: true },
-    { k: 'eq4', p: 1, label: 'PERSONALE', x: 184.5, r: 532.7, fondo: 298.3, base: 10, bold: true, righe: 1, fisso: true },
-    { k: 'altro', p: 1, label: 'ALTRO DA SEGNALARE', x: 180.2, r: 532.7, fondo: 439.4, base: 10, righe: 5 },
-    { k: 'data_richiesta', p: 1, label: 'DATA', x: 208.1, r: 532.7, fondo: 494.1, base: 10, righe: 1, fisso: true },
-    { k: 'medico', p: 1, label: 'MEDICO RICHIEDENTE', x: 208.1, r: 532.7, fondo: 519.0, base: 10, bold: true, righe: 1, fisso: true }
+    { k: 'eq4', p: 1, label: 'PERFUSIONISTA', x: 184.5, r: 532.7, fondo: 298.2, base: 10, bold: true, righe: 1, fisso: true },
+    { k: 'eq5', p: 1, label: 'PERSONALE', x: 184.5, r: 532.7, fondo: 323.1, base: 10, bold: true, righe: 1, fisso: true },
+    { k: 'consulenti', p: 1, label: 'CONSULENTI/SPECIALISTI', x: 184.5, r: 532.7, fondo: 372.9, base: 10, bold: true, righe: 1 },
+    { k: 'altro', p: 1, label: 'ALTRO DA SEGNALARE', x: 180.2, r: 532.7, fondo: 464.2, base: 10, righe: 5 },
+    { k: 'data_richiesta', p: 1, label: 'DATA', x: 208.1, r: 532.7, fondo: 519.0, base: 10, righe: 1, fisso: true },
+    { k: 'medico', p: 1, label: 'MEDICO RICHIEDENTE', x: 208.1, r: 532.7, fondo: 543.9, base: 10, bold: true, righe: 1, fisso: true }
   ];
 
   function registerFonts(doc, fonts) {
@@ -5232,6 +5240,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   function valore(r, k) {
     if (k === 'esami') return r.esami.join(', ');
     if (k === 'cf') return r.cf || '';
+    if (k === 'consulenti') return r.consulenti || '';
     if (k === 'assicurazione_nome') return r.assicurazione === 'SI' ? r.assicurazione_nome : '';
     if (/^eq\d$/.test(k)) return r.equipe[+k[2]];
     return r[k] || '';
@@ -5246,6 +5255,9 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
       images: pg.images
     }));
     const avvisi = [];
+    // struttura vecchia (senza OPERATORE REPARTO / PERFUSIONISTA): fermarsi con un messaggio chiaro
+    if (!['OPERATORE REPARTO', 'PERFUSIONISTA'].every((t) => pages[1] && pages[1].words.some((w) => w.t.startsWith(t))))
+      throw new Error('Modello della richiesta non aggiornato: sincronizza con il PC');
     const trova = (p, testo, vicino) => {
       const c = pages[p].words.filter((w) => w.t === testo || w.t.startsWith(testo));
       c.sort((a, b) => (vicino != null ? Math.abs(a.y - vicino) - Math.abs(b.y - vicino) : 0) || (b.t === testo) - (a.t === testo));
@@ -5257,7 +5269,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
     if (r.assicurazione === 'SI') spunte.push([0, 'ASSICURAZIONE*', 1]); else if (r.assicurazione === 'NO') spunte.push([0, 'ASSICURAZIONE*', 2]);
     spunte.push([0, 'CAMERA', 1]);
     if (r.esami.length) spunte.push([0, 'ACCERTAMENTI', 1]);
-    spunte.push([0, 'ESAME ISTOLOGICO', 2], [0, 'DISPOSITIVI (robot)', 2], [1, 'PERSONALE REPARTO', 1]);
+    spunte.push([0, 'ESAME ISTOLOGICO', 2], [0, 'DISPOSITIVI (robot)', 2], [1, 'PERSONALE REPARTO', 2]);
     for (const [p, lab, col] of spunte) {
       const riga = trova(p, lab);
       const box = pages[p].words.filter((w) => w.t.startsWith('□') && Math.abs(w.y - riga.y) < 1).sort((a, b) => a.x - b.x);
@@ -5459,7 +5471,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     if (!d || !d.template_b64 || !d.layout) return false;
     if (window.PREV_TEMPLATE_B64 !== d.template_b64) { S.tpl = null; _pdfAssets = null; }
     window.PREV_TEMPLATE_B64 = d.template_b64; window.PREV_PDF_LAYOUT = d.layout;
-    window.PREV_CONFIG = { medico: d.medico || '', equipe: d.equipe || [] };
+    window.PREV_CONFIG = { medico: d.medico || '', equipe: d.equipe || [], consulenti: d.consulenti || '' };
     return true;
   }
   // Sul PC il modello va nei dati già all'apertura dell'app, così la prossima sincronizzazione lo porta all'iPhone
@@ -5595,7 +5607,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       '</div>' +
 
       '<div class="card pv-card"><h4>Importi équipe</h4>' +
-      row('Valori fissi', '<div class="val muted">' + ['1° operatore', '2° operatore', '3° operatore', 'anestesista', 'sala operatoria'].map((l, i) => l + ' ' + esc(r.equipe[i] || '—')).join(' · ') + ' · personale reparto ☒ SI</div>') +
+      row('Valori fissi', '<div class="val muted">' + ['1° operatore', '2° operatore', 'operatore reparto', 'anestesista', 'perfusionista', 'personale sala operatoria'].map((l, i) => l + ' ' + esc(r.equipe[i] || '—')).join(' · ') + ' · personale reparto ☒ NO · consulenti ' + esc(r.consulenti || '—') + '</div>') +
       '</div>' +
 
       '<div class="card pv-card"><h4>Altro da segnalare</h4>' +
