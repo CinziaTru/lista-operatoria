@@ -4098,7 +4098,14 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   }
 
   // Riepilogo come PDF: testo scritto nel contenuto della pagina; permessi limitati alla stampa (protezione di base, non assoluta)
-  const pdfSafe = (t) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x00-\xFF]/g, "?");
+  // Il font del PDF ha solo i caratteri latini (Latin-1): i simboli comuni diventano testo equivalente, le lettere accentate
+  // non latine perdono l'accento, emoji e simboli senza equivalente spariscono. Mai "?": nell'app "?" vuol dire "dubbio".
+  const PDF_SIMBOLI = { "→": "->", "⇒": "->", "←": "<-", "↔": "<->", "≥": ">=", "≤": "<=", "≠": "<>", "≈": "~", "✓": "OK", "✔": "OK", "✗": "X", "✘": "X",
+    "•": "·", "∙": "·", "−": "-", "‐": "-", "‑": "-", "‒": "-", "―": "-", "′": "'", "″": '"', "‚": ",", "„": '"', "‹": "<", "›": ">", "€": "EUR", "™": "", "№": "N." };
+  const pdfSafe = (t) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...")
+    .replace(/[\u2000-\u200A\u202F\u205F\u3000\u2028\u2029]/g, " ").replace(/[\u200B-\u200D\u2060\uFEFF\uFE00-\uFE0F]/g, "")
+    .replace(/[^\x00-\xFF]/gu, (c) => PDF_SIMBOLI[c] ?? (c.normalize("NFKD").replace(/[^\x00-\xFF]/g, "")))
+    .replace(/ {2,}/g, " ");
   function riepilogoPdf(date) {
     const lib = window.jspdf && window.jspdf.jsPDF;
     if (!lib) throw { code: "nolib" };
