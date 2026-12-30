@@ -86,6 +86,45 @@ html.prev-open, html.prev-open body { overflow: hidden; }
 #prev-root .pv-profili { display: grid; gap: 6px; margin-top: 8px; }
 #prev-root .pv-profili .pv-prof { display: block; width: 100%; text-align: left; white-space: normal; height: auto; min-height: 36px; padding: 6px 10px; }
 #prev-root .pv-profili .pv-prof strong { white-space: nowrap; }
+/* Compensi LP: stesso pannello e stessi stili dei Preventivi LP (#prev-root), più il selettore e le tabelle delle quote */
+#prev-root .cp-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 8px; background: var(--surface); }
+#prev-root .cp-seg label { position: relative; display: block; }
+#prev-root .cp-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#prev-root .cp-seg span { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 6px 16px; font-weight: 700; font-size: var(--fs-sm); color: var(--muted); }
+#prev-root .cp-seg input:checked + span { background: var(--accent); color: var(--on-accent); }
+#prev-root .cp-seg input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
+#prev-root .cp-seg input:checked:focus-visible + span { outline-color: var(--ink); }
+#prev-root select.cp-sel { width: 100%; min-height: var(--tap); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+#prev-root .cp-tab { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+#prev-root .cp-tab th, #prev-root .cp-tab td { padding: 8px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+#prev-root .cp-tab thead th { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#prev-root .cp-tab tbody tr:nth-child(odd) { background: var(--bg); }
+#prev-root .cp-tab .num { text-align: right; white-space: nowrap; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+#prev-root .cp-tab td.regola { color: var(--muted); }
+#prev-root .cp-tab .neg { color: var(--bad-fg); font-weight: 700; }
+#prev-root .cp-tab tfoot th, #prev-root .cp-tab tfoot td { border-top: 2px solid var(--ink); font-weight: 700; }
+#prev-root .cp-tab tfoot tr + tr th, #prev-root .cp-tab tfoot tr + tr td { border-top: 0; font-weight: 400; }
+#prev-root .cp-base { border-bottom: 2px solid var(--line); }
+#prev-root .cp-base tbody tr:nth-child(odd) { background: none; }
+#prev-root .cp-base tr.tot th, #prev-root .cp-base tr.tot td { font-weight: 700; font-size: var(--fs-base); }
+#prev-root .cp-nota { font-weight: 700; }
+#prev-root .cp-reg-m { display: none; }
+/* caselle e pallini nelle finestre: non prendono la larghezza dei campi di testo (vale anche per "Esporta richieste") */
+#prev-root .field input[type=checkbox], #prev-root .field input[type=radio] { width: 20px; height: 20px; min-height: 0; padding: 0; flex: none; }
+/* finestra "Esporta compensi": scelta delle figure */
+#prev-root .cp-fig-head { display: flex; align-items: center; gap: 4px; }
+#prev-root .cp-fig-head .spacer { flex: 1; }
+#prev-root .cp-fig-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin-top: 2px; }
+#prev-root .cp-fig-grid .check { align-items: flex-start; padding: 8px 0; min-height: 40px; }
+#prev-root .cp-fig-grid .check input { margin-top: 1px; }
+#prev-root .cp-fig-grid .cp-r { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; }
+@media (max-width: 359px) { #prev-root .cp-fig-grid { grid-template-columns: 1fr; } }
+#prev-root .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 820px) {
+  #prev-root .cp-tab th, #prev-root .cp-tab td { padding: 8px 10px; }
+  #prev-root .cp-tab td.regola, #prev-root .cp-tab thead th:nth-child(2) { display: none; }
+  #prev-root .cp-reg-m { display: block; font-weight: 400; font-size: .8rem; color: var(--muted); margin-top: 2px; }
+}
 </style>
 <style>
 /* Layout: app mobile a colonna singola, header fisso in alto, barra schede in basso; ogni seduta = blocco giorno con due slot (8:00, 13:00). */
@@ -4617,7 +4656,8 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   const MODELLO_VECCHIO = 'Modello della richiesta non aggiornato: sincronizza con il PC';
   const CFG = () => (typeof window !== 'undefined' && window.PREV_CONFIG) || {};
   const NOTTI = '8';
-  const DATA_RICHIESTA_DEFAULT = '01/12/2026';
+  // data della richiesta proposta: sempre quella di oggi (GG/MM/AAAA)
+  const oggiGMA = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear(); };
 
   const PROFILI = {
     '103': { N: 'trapianto o impianto di sistema di assistenza cardiaca', S: 'VAD impiantabile (cod. 3766)' },
@@ -5185,7 +5225,7 @@ ${Array.from({ length: n }, (_, r) => `<w:tr><w:trPr><w:trHeight w:val="${h}" w:
   }
 
   return {
-    NOTTI, DATA_RICHIESTA_DEFAULT, PROFILI, CAMPI,
+    NOTTI, oggiGMA, PROFILI, CAMPI,
     U, normalizePatient, patientKey, isLP, regimeDubbio, detectAssicurazione, isRedo, esamiAuto, drgAuto,
     cfCheck, sortKeyData, buildRequest, warnings, normDrg, modificheDaRiportare, fitSizes, countLines, approxMeasure,
     MODELLO_VECCHIO, fillDocumentXml, mergeDocumentXml, fileName, patientsFromBackup, daListaOperatoria, pazientiListaOperatoria, patchScheda, tokens
@@ -5514,7 +5554,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     if (!d || !d.template_b64 || !d.layout) return false;
     if (window.PREV_TEMPLATE_B64 !== d.template_b64) { S.tpl = null; _pdfAssets = null; }
     window.PREV_TEMPLATE_B64 = d.template_b64; window.PREV_PDF_LAYOUT = d.layout;
-    window.PREV_CONFIG = { medico: d.medico || '', equipe: d.equipe || [], consulenti: d.consulenti || '' };
+    window.PREV_CONFIG = { medico: d.medico || '', equipe: d.equipe || [], consulenti: d.consulenti || '', compensi: d.compensi || null };
     return true;
   }
   // Sul PC il modello va nei dati già all'apertura dell'app, così la prossima sincronizzazione lo porta all'iPhone
@@ -5565,6 +5605,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       '<header class="pv-top"><h2 id="pv-title">Preventivi LP</h2>' +
       '<span class="pv-count">' + inc.length + ' da esportare</span>' +
       '<span class="pv-sp"></span>' +
+      (window.CompensiLP ? '<button class="btn" id="pv-comp">Compensi…</button>' : '') +
       '<button class="btn primary" id="pv-exp" ' + (inc.length ? '' : 'disabled') + '>Esporta richieste…</button>' +
       '<button class="btn" id="pv-close">Chiudi</button></header>' +
       '<div class="pv-body' + (S.mobileEditor ? ' show-ed' : '') + '">' +
@@ -5673,6 +5714,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     const $ = (s) => S.root.querySelector(s);
     $('#pv-close').onclick = close;
     $('#pv-exp').onclick = openExport;
+    const cmp = $('#pv-comp'); if (cmp) cmp.onclick = () => { close(); window.CompensiLP.open(); };
     $('#pv-all').onchange = (e) => { S.showAll = e.target.checked; render(); };
     for (const el of S.root.querySelectorAll('.pv-item')) {
       el.onclick = (e) => {
@@ -5754,7 +5796,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
   }
   const telefono = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-  const lastDate = () => { try { return localStorage.getItem('preventivi.ultimaData') || C.DATA_RICHIESTA_DEFAULT; } catch (e) { return C.DATA_RICHIESTA_DEFAULT; } };
+  const plur = (n, uno, tanti) => n + ' ' + (n === 1 ? uno : tanti);
 
   function openExport() {
     const sel = S.patients.filter(included);
@@ -5763,7 +5805,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     dlg.className = 'pv-scrim';
     dlg.innerHTML = '<form class="pv-dlg" role="dialog" aria-modal="true" aria-labelledby="pv-dt">' +
       '<h3 id="pv-dt">Esporta richieste di preventivo</h3>' +
-      '<div class="field"><label for="pv-data">Data della richiesta (GG/MM/AAAA)</label><input id="pv-data" value="' + esc(lastDate()) + '" inputmode="numeric" style="max-width:160px"></div>' +
+      '<div class="field"><label for="pv-data">Data della richiesta (GG/MM/AAAA)</label><input id="pv-data" value="' + esc(C.oggiGMA()) + '" inputmode="numeric" style="max-width:160px"></div>' +
       '<div class="field"><span class="lab">File da creare</span>' +
       '<label class="check"><input type="checkbox" id="pv-x3" checked> Un PDF per paziente</label>' +
       '<label class="check"><input type="checkbox" id="pv-x4"> PDF unico con tutte le richieste</label>' +
@@ -5772,8 +5814,8 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       '<span class="hint">Il PDF si crea direttamente qui, anche senza internet e senza Word. Il Word serve per correggere a mano o per il PDF fatto da Word con converti_in_PDF.bat (sul PC).</span></div>' +
       (window.showDirectoryPicker ? '<div class="field"><span class="lab">Cartella</span><div class="pv-inline"><span id="pv-dirname">' + (S.dir ? '<strong>' + esc(S.dir.name) + '</strong>' : 'Download') + '</span><button type="button" class="btn small" id="pv-dir">Scegli cartella…</button></div>' +
         '<span class="hint">Scegli la cartella con converti_in_PDF.bat: poi basta un doppio clic per i PDF.</span></div>' : '<p class="hint">I file vanno nella cartella Download.</p>') +
-      '<p><strong>' + sel.length + ' richieste</strong>, in ordine di data di ricovero e cognome.</p>' +
-      (errs.length ? '<div class="banner bad"><p>Campi obbligatori vuoti in ' + errs.length + ' richieste (restano vuoti nel Word): ' + errs.map((x) => esc(x.r.cognome_nome) + ' (' + esc(x.w.map((w) => w.campo.replace('_', ' ')).join(', ')) + ')').join('; ') + '.</p></div>' : '') +
+      '<p><strong>' + plur(sel.length, 'richiesta', 'richieste') + '</strong>, in ordine di data di ricovero e cognome.</p>' +
+      (errs.length ? '<div class="banner bad"><p>Campi obbligatori vuoti in ' + plur(errs.length, 'richiesta', 'richieste') + ' (restano vuoti nel Word): ' + errs.map((x) => esc(x.r.cognome_nome) + ' (' + esc(x.w.map((w) => w.campo.replace('_', ' ')).join(', ')) + ')').join('; ') + '.</p></div>' : '') +
       '<div class="bar"><span class="spacer"></span><button type="button" class="btn" id="pv-cancel">Annulla</button><button class="btn primary" type="submit">Esporta</button></div></form>';
     S.root.appendChild(dlg);
     const q = (s) => dlg.querySelector(s);
@@ -5788,7 +5830,6 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       const opt = { single: q('#pv-x1').checked, merge: q('#pv-x2').checked, pdf: q('#pv-x3').checked, pdfMerge: q('#pv-x4').checked };
       if (!opt.single && !opt.merge && !opt.pdf && !opt.pdfMerge) { alert('Scegli almeno un tipo di file.'); return; }
       dlg.remove();
-      try { localStorage.setItem('preventivi.ultimaData', data); } catch (err) {}
       await doExport(data, opt);
     };
   }
@@ -5830,6 +5871,933 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
   }
 
   window.Preventivi = { open, close };
+})();
+
+</script>
+<script>
+/* Compensi LP – riparto della tariffa dell'intervento tra le figure dell'équipe, con Excel e PDF.
+ * Tariffario, percentuali e importi NON stanno nel codice (che è pubblico): arrivano dai dati del dispositivo
+ * (documento config/preventivi, sincronizzato e cifrato), chiave "compensi" → window.PREV_CONFIG.compensi.
+ * Funziona nel browser (window.CompensiCore) e in Node (require) per i test. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CompensiCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------- numeri ----------
+  // arrotondamento al centesimo (prima si tolgono gli errori di virgola mobile: 1,005 → 1,01 e non 1,00)
+  const r2 = (x) => Math.round(Math.round(x * 1e6) / 1e4) / 100;
+  const somma = (a) => r2(a.reduce((s, x) => s + x, 0));
+  const migliaia = (s) => s.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  /** 1234.5 → "1.234,50 €" (il meno è il trattino, che c'è in tutti i font del PDF) */
+  function euro(x) {
+    const c = Math.round(Math.abs(x) * 100);
+    return (x < 0 && c ? '-' : '') + migliaia(String(Math.floor(c / 100))) + ',' + String(c % 100).padStart(2, '0') + ' €';
+  }
+  /** 12.5 → "12,5%" */
+  const perc = (x) => String(r2(x)).replace('.', ',') + '%';
+
+  // ---------- testo ----------
+  const U = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toUpperCase();
+  // maiuscolo senza accenti, solo lettere, cifre, "+" e "/": "Sostituz. valv. aortica" → " SOSTITUZ VALV AORTICA "
+  const T = (s) => ' ' + U(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9+/]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+
+  // ---------- configurazione ----------
+  /** Controlla config.compensi; restituisce { ok, errori, s } con lo schema pronto per il calcolo. */
+  function schema(c) {
+    const errori = [];
+    if (!c || typeof c !== 'object') return { ok: false, errori: ['Tariffario dei compensi assente'], s: null };
+    const figure = Array.isArray(c.figure) ? c.figure : [];
+    const tariffario = Array.isArray(c.tariffario) ? c.tariffario : [];
+    if (!figure.length) errori.push('Nessuna figura dell\'équipe');
+    if (!tariffario.length) errori.push('Tariffario vuoto');
+    const nomi = new Set();
+    for (const f of figure) {
+      if (!f || !f.figura) { errori.push('Figura senza nome'); continue; }
+      if (nomi.has(f.figura)) errori.push('Figura ripetuta: ' + f.figura);
+      nomi.add(f.figura);
+      const p = typeof f.perc === 'number', e = typeof f.euro === 'number';
+      if (p === e) errori.push(f.figura + ': serve una percentuale oppure un importo fisso');
+    }
+    for (const f of figure) {
+      if (!f || !f.toglie) continue;
+      const t = figure.find((x) => x.figura === f.toglie);
+      if (!t || typeof t.euro !== 'number') errori.push(f.figura + ': "' + f.toglie + '" non è un importo fisso dello schema');
+      if (typeof f.perc !== 'number') errori.push(f.figura + ': si può togliere un importo solo a una quota in percentuale');
+    }
+    const ids = new Set();
+    for (const v of tariffario) {
+      if (!v || !v.id || typeof v.tariffa !== 'number') { errori.push('Voce del tariffario senza nome o senza tariffa'); continue; }
+      if (ids.has(v.id)) errori.push('Voce ripetuta: ' + v.id);
+      ids.add(v.id);
+    }
+    // tariffa bassa: figura che prende tutta la base quando una quota in percentuale verrebbe negativa
+    const tuttoA = c.tariffa_bassa && c.tariffa_bassa.tutto_a ? String(c.tariffa_bassa.tutto_a) : '';
+    if (tuttoA && !nomi.has(tuttoA)) errori.push('Tariffa bassa: "' + tuttoA + '" non è una figura dello schema');
+    const rid = typeof c.riduzione_convenzione_perc === 'number' ? c.riduzione_convenzione_perc : null;
+    if (rid == null || rid < 0 || rid >= 100) errori.push('Riduzione per convenzione con assicurazione non valida');
+    const percTot = r2(figure.reduce((s, f) => s + (typeof f.perc === 'number' ? f.perc : 0), 0));
+    if (percTot > 100) errori.push('Le percentuali delle figure superano il 100%');
+    return {
+      ok: !errori.length, errori,
+      s: { figure, tariffario, riduzione: rid || 0, nota: String(c.nota || ''), fonte: String(c.tariffario_fonte || ''), percTot, tuttoA }
+    };
+  }
+
+  /** Le percentuali e gli importi dello schema coincidono con quelli scritti nella richiesta di preventivo? */
+  function controllaCoerenza(c, equipe, consulenti) {
+    const sc = schema(c);
+    if (!sc.s) return [];
+    const testo = ' ' + [].concat(equipe || [], consulenti || '').join(' ') + ' ';
+    const out = [];
+    for (const f of sc.s.figure) {
+      if (typeof f.perc === 'number') {
+        const v = String(r2(f.perc)).replace('.', ',');
+        if (!new RegExp('[^0-9,]' + v.replace(',', '\\,') + '\\s*%').test(testo)) out.push(f.figura + ' ' + perc(f.perc) + ' non compare nella tabella dell\'équipe della richiesta');
+      } else if (typeof f.euro === 'number') {
+        if (!new RegExp('[^0-9.,]' + f.euro + '(,00)?\\s*€').test(testo)) out.push(f.figura + ' ' + euro(f.euro) + ' non compare nella tabella dell\'équipe della richiesta');
+      }
+    }
+    return out;
+  }
+
+  // ---------- voci del tariffario ----------
+  const etichetta = (v) => [v.codici, v.nome].filter(Boolean).join(' - ') + (v.variante ? ' — ' + v.variante : '');
+  const isSupplemento = (v) => /^SUPPLEMENTO\b/.test(U(v.nome));
+  /** Voci raggruppate per nome (per il menu di scelta), supplementi a parte. */
+  function gruppi(c) {
+    const sc = schema(c), out = [];
+    if (!sc.s) return out;
+    for (const v of sc.s.tariffario) {
+      if (isSupplemento(v)) continue;
+      let g = out.find((x) => x.nome === v.nome && x.codici === v.codici);
+      if (!g) out.push((g = { nome: v.nome, codici: v.codici, voci: [] }));
+      g.voci.push(v);
+    }
+    return out;
+  }
+  const supplementi = (c) => { const sc = schema(c); return sc.s ? sc.s.tariffario.filter(isSupplemento) : []; };
+
+  // ---------- proposta della voce dall'intervento ----------
+  // Componenti riconosciuti nella descrizione dell'intervento (sigle della lista e parole per esteso).
+  const COMP = [
+    ['PERC', / MITRA ?CLIP | TRI ?CLIP | TMV[IR] | TEER | PPVI | PERCUTANE| TRANSCATETER| PTCA | PCI | ANGIOPLASTICA | CORONAROGRAFIA | IMPELLA | TEVAR | EVAR /],
+    ['TAVI', / TAV[IR] /],
+    ['B', / BENTALL | TUBO VALVOLATO | CONDOTTO VALVOLATO /],
+    ['D', / DAVID | VALVE ?SPARING | REIMPIANTO (DELLA )?(VALV\w* )?AORTIC| YACOUB | RISPARMIO (DELLA )?VALV/],
+    ['Arc', / ARCO | EMI ?ARCO | HEMI ?ARCH | ELEPHANT | FET /],
+    ['Asc', / AORTA ASC| AO ASC| ASCENDENTE | SOPRACORONARIC| SAA /],
+    ['A', / SVA ?O? | SVAO | AVR | SOST\w* (DELLA )?(VALV\w* )?AORTICA | PROTESI (VALV\w* )?AORTICA /],
+    ['Ar', / (PLASTICA|RIPARAZIONE|RIPARO) (DELLA )?(VALV\w* )?AORTICA | AV ?REPAIR /],
+    ['Mr', / (PLASTICA|RIPARAZIONE|RIPARO) (DELLA )?(VALV\w* )?MITRAL| PLM | MVP | MV ?REPAIR | ANN?ULOPLASTICA (VALV\w* )?MITRAL/],
+    ['Ms', / SVM | MVR | SOST\w* (DELLA )?(VALV\w* )?MITRAL| PROTESI (VALV\w* )?MITRAL/],
+    ['T', /TRICUSP| PLT | TVP | SVT | TVR | TV ?REPAIR | DE ?VEGA /],
+    ['C', / BY ?PASS | BPAC | CABG | OPCAB | MIDCAB | RIVASCOLARIZZAZIONE (MIOCARDICA )?CHIRURGICA | LIMA | RIMA /],
+    ['DIA', / DIA | DIFETTO (DEL )?(SETTO )?INTERATRIAL| ASD | PFO | FORAME OVALE | SENO VENOSO /],
+    ['Mix', /MIXOMA| TUMORE (DEL )?CUORE | TUMOR\w* CARDIAC| MASSA (ATRIAL|CARDIAC|VENTRICOL|INTRACARDIAC)|FIBROELASTOMA| ASPORTAZIONE (DI )?(NEOFORMAZIONE|MASSA) /],
+    ['FA', /ABLAZIONE| MAZE |CRIOABLAZ| CRIO ABLAZ| ISOLAMENTO (DELLE )?VENE POLMONARI | (ESCLUSIONE|CHIUSURA|LEGATURA|SUTURA|AMPUTAZIONE) (DELL )?AURICOL|AURICOLECTOMIA| ATRI ?CLIP | LAAO? /],
+    ['Miect', /MIECTOMIA| MORROW |MIOTOMIA/],
+    ['Pcect', /PERICARDIECTOMIA/],
+    ['AnV', /ANEURISMECTOMIA| ANEURISMA (DEL )?VENTRICOL| DOR | RIMODELLAMENTO (DEL )?VENTRICOL|VENTRICOLOPLASTICA/],
+    ['Dren', / DRENAGGIO (DEL )?(VERSAMENTO )?PERICARDIC| FINESTRA PERICARDIC|PERICARDIOTOMIA/],
+    ['Pc', /PERICARDIOCENTESI/],
+    ['Cisti', / CISTI (DEL )?(CUORE|PERICARDI|CARDIAC)| CISTI PERICARDIC/],
+    ['Rev', / REVISIONE (CHIRURGICA|PER SANGUIN|DELL EMOSTASI|EMOSTASI)| RIAPERTURA | EMOSTASI CHIRURGICA /]
+  ];
+  // Voce del tariffario (per nome) ↔ componenti; "M" = mitrale, plastica o sostituzione.
+  const REGOLE = [
+    ['SOSTITUZIONE VALVOLARE AORTICA + MITRALICA + BYPASS', ['A', 'Ms', 'C']],
+    ['TRIPLO VALVOLARE (AORTICA + MITRALE + TRICUSPIDE)', ['A', 'M', 'T']],
+    ['SOSTITUZIONE VALVOLARE AORTICA + MITRALICA (DOPPIA SOSTITUZIONE)', ['A', 'Ms']],
+    ['SOSTITUZIONE VALVOLARE AORTICA + PLASTICA MITRALE', ['A', 'Mr']],
+    ['MITRALE + PLASTICA TRICUSPIDE', ['M', 'T']],
+    ['BYPASS + SOSTITUZIONE VALVOLARE AORTICA', ['A', 'C']],
+    ['BYPASS + RIPARAZIONE MITRALICA', ['Mr', 'C']],
+    ['BYPASS + SOSTITUZIONE MITRALICA', ['Ms', 'C']],
+    ['AORTA ASCENDENTE + SOSTITUZIONE VALVOLARE AORTICA', ['Asc', 'A']],
+    ['AORTA ASCENDENTE + BYPASS', ['Asc', 'C']],
+    ['BENTALL', ['B']],
+    ['DAVID / VALVE-SPARING ROOT REPLACEMENT', ['D']],
+    ['ARCO / EMIARCO AORTICO', ['Arc']],
+    ['AORTA ASCENDENTE SOPRACORONARICA', ['Asc']],
+    ['SOSTITUZIONE VALVOLARE AORTICA', ['A']],
+    ['RIPARAZIONE VALVOLARE AORTICA', ['Ar']],
+    ['RIPARAZIONE MITRALICA', ['Mr']],
+    ['SOSTITUZIONE MITRALICA', ['Ms']],
+    ['TRICUSPIDE ISOLATA (RIPARAZIONE O SOSTITUZIONE)', ['T']],
+    ['BYPASS SINGOLO A CUORE BATTENTE', ['C1']],
+    ['BYPASS MULTIPLI', ['C']],
+    ['CHIUSURA CHIRURGICA DI DIFETTO INTERATRIALE', ['DIA']],
+    ['MIXOMA / TUMORI CARDIACI', ['Mix']],
+    ['ABLAZIONE CHIRURGICA DELLA FIBRILLAZIONE ATRIALE / CHIUSURA AURICOLA', ['FA']],
+    ['MIECTOMIA SETTALE', ['Miect']],
+    ['PERICARDIECTOMIA', ['Pcect']],
+    ['ANEURISMA VENTRICOLARE (ANEURISMECTOMIA / RIMODELLAMENTO DEL VENTRICOLO SINISTRO)', ['AnV']],
+    ['TAVI TRANSFEMORALE', ['TAVI']],
+    ['TAVI CON ACCESSO CHIRURGICO ALTERNATIVO', ['TAVIalt']],
+    ['DRENAGGIO PERICARDICO', ['Dren']],
+    ['PERICARDIOCENTESI', ['Pc']],
+    ['CISTI DEL CUORE O DEL PERICARDIO', ['Cisti']],
+    ['REVISIONE CHIRURGICA POSTOPERATORIA CON CEC', ['RevCEC']],
+    ['REVISIONE CHIRURGICA POSTOPERATORIA SENZA CEC', ['RevNoCEC']]
+  ];
+  const NOMI_COMP = { A: 'sostituzione valvolare aortica', Ar: 'riparazione valvolare aortica', Mr: 'plastica mitralica', Ms: 'sostituzione mitralica', 'M?': 'mitrale (plastica o sostituzione)', T: 'tricuspide', C: 'bypass', C1: 'bypass singolo', Asc: 'aorta ascendente', B: 'Bentall', D: 'David', Arc: 'arco aortico', DIA: 'difetto interatriale', Mix: 'tumore cardiaco', FA: 'ablazione FA / auricola', Miect: 'miectomia', Pcect: 'pericardiectomia', AnV: 'aneurisma ventricolare', TAVI: 'TAVI', TAVIalt: 'TAVI con accesso alternativo', Dren: 'drenaggio pericardico', Pc: 'pericardiocentesi', Cisti: 'cisti', Rev: 'revisione chirurgica', RevCEC: 'revisione con CEC', RevNoCEC: 'revisione senza CEC' };
+
+  /** Componenti dell'intervento: Set di sigle (vedi COMP), già semplificato (Bentall comprende aorta e valvola, ecc.). */
+  function componenti(testo) {
+    const t = T(testo);
+    const d = new Set(COMP.filter(([, re]) => re.test(t)).map(([k]) => k));
+    if (d.has('TAVI')) { d.delete('PERC'); d.delete('A'); }
+    if (d.has('B')) { d.delete('A'); d.delete('Asc'); }
+    if (d.has('D')) { d.delete('Ar'); d.delete('A'); d.delete('Asc'); }
+    if (d.has('Arc')) d.delete('Asc');
+    if (d.has('Mr') && d.has('Ms')) { d.delete('Mr'); d.delete('Ms'); d.add('M?'); }
+    if (d.has('TAVI') && / TRANS ?(APICAL|AORTIC|SUCCLAVI|ASCELLAR|CAROTID|CAVAL)| SUCCLAVI| ASCELLAR| CAROTIDE| ACCESSO (CHIRURGICO )?ALTERNATIVO /.test(t)) { d.delete('TAVI'); d.add('TAVIalt'); }
+    if (d.has('Rev')) { d.delete('Rev'); d.add(/ CON CEC | IN CEC /.test(t) ? 'RevCEC' : / SENZA CEC | OFF ?PUMP /.test(t) ? 'RevNoCEC' : 'Rev'); }
+    if (d.has('C')) {
+      const uno = / SINGOLO | MONO | X ?1 | 1 ?(BY ?PASS|BPAC|CABG|GRAFT) | MIDCAB /.test(t);
+      if (uno && d.size === 1) { d.delete('C'); d.add('C1'); }
+    }
+    return d;
+  }
+  const corrisponde = (set, d) => set.length === d.size && set.every((k) => (k === 'M' ? d.has('Mr') || d.has('Ms') || d.has('M?') : d.has(k)));
+  const nomiComp = (d) => [...d].map((k) => NOMI_COMP[k] || k).join(' + ');
+
+  /**
+   * Voce del tariffario proposta per l'intervento.
+   * input: { intervento, accesso ("Sternotomia" | "Ministerno" | "Minitoraco" | ""), redo }
+   * → { voce: id | '', supplementi: [id], motivo, avvisi: [] }
+   */
+  function proponi(input, c) {
+    const sc = schema(c), out = { voce: '', supplementi: [], motivo: '', avvisi: [] };
+    if (!sc.s) { out.motivo = 'Tariffario assente'; return out; }
+    const testo = U(input && input.intervento);
+    if (!testo) { out.motivo = 'Intervento non indicato nella scheda'; return out; }
+    const t = T(testo);
+    const d = componenti(testo);
+    if (d.has('PERC') && !d.has('TAVI') && !d.has('TAVIalt')) { out.motivo = 'Procedura percutanea: non è nel tariffario della cardiochirurgia'; return out; }
+    d.delete('PERC');
+    // ablazione della FA / chiusura dell'auricola insieme a un altro intervento: supplemento
+    const supp = supplementi(c);
+    if (d.has('FA') && d.size > 1) {
+      d.delete('FA');
+      if (supp.length) out.supplementi = [supp[0].id];
+      else out.avvisi.push('Ablazione FA associata: supplemento non trovato nel tariffario');
+    }
+    if (!d.size) { out.motivo = 'Intervento non riconosciuto: scegliere la voce dall\'elenco'; return out; }
+    if (d.has('Rev')) { out.motivo = 'Revisione chirurgica: scegliere con o senza CEC'; return out; }
+    const regola = REGOLE.find(([, set]) => corrisponde(set, d));
+    if (!regola) { out.motivo = 'Nessuna voce del tariffario per ' + nomiComp(d) + ': scegliere dall\'elenco'; return out; }
+    const voci = sc.s.tariffario.filter((v) => v.nome === regola[0]);
+    if (!voci.length) { out.motivo = 'Voce "' + regola[0] + '" non trovata nel tariffario: scegliere dall\'elenco'; return out; }
+    const redo = !!(input && input.redo) || / REDO | REINTERVENTO | RE ?STERNOTOMIA /.test(t);
+    const mini = /^MINI/i.test(String(input && input.accesso || '')) || / MININVASIV| MINI ?STERNO| MINI ?TORACO| MINISTERNO| MINITORACO| TORACOTOMIA | MICS | ENDOSCOP| ROBOT/.test(t);
+    let voce = voci[0];
+    const variante = redo ? 'REINTERVENTO' : mini ? 'MININVASIVA' : 'STANDARD';
+    if (voci.length > 1 || voci[0].variante) {
+      voce = voci.find((v) => v.variante === variante) || voci.find((v) => v.variante === 'STANDARD') || voci[0];
+      if (voce.variante !== variante) out.avvisi.push('Variante ' + variante.toLowerCase() + ' non prevista per questa voce: proposta ' + (voce.variante || 'la voce unica').toLowerCase());
+      if (redo && mini) out.avvisi.push('Reintervento con accesso mininvasivo: proposta la variante reintervento, verificare');
+    }
+    out.voce = voce.id;
+    const perche = [nomiComp(d)];
+    if (voce.variante) perche.push(redo ? 'reintervento' : mini ? 'accesso mininvasivo' : 'sternotomia o accesso non indicato');
+    if (d.has('C') && !/ X ?[2-9] | [2-9] ?(BY ?PASS|BPAC|CABG|GRAFT) | DOPPIO | MULTIPL/.test(t)) out.avvisi.push('Numero di bypass non indicato: verificare singolo o multipli');
+    if (d.has('TAVI') && !/ TRANS ?FEMORAL| TF | FEMORAL/.test(t)) out.avvisi.push('Accesso della TAVI non indicato: proposto transfemorale (stessa tariffa dell\'accesso alternativo)');
+    out.motivo = perche.join(', ');
+    return out;
+  }
+
+  // ---------- calcolo ----------
+  /**
+   * scelta: { voce: id, supplementi: [id], convenzione: true | false }
+   * → { ok, errore, voce, supp, tariffa, extra, lordo, convenzione, riduzionePerc, riduzione, base, righe, totale, resto, avvisi, tariffaBassa }
+   * tariffaBassa: null, oppure { a, negative } se una quota in percentuale verrebbe negativa e lo schema dice a chi va tutta la base
+   */
+  function calcola(scelta, c) {
+    const sc = schema(c);
+    if (!sc.ok) return { ok: false, errore: 'Schema dei compensi non valido: ' + sc.errori.join('; ') };
+    const S = sc.s;
+    const v = S.tariffario.find((x) => x.id === (scelta && scelta.voce));
+    if (!v) return { ok: false, errore: scelta && scelta.voce ? 'Voce non più presente nel tariffario: sceglierla di nuovo' : 'Voce del tariffario da scegliere' };
+    const supp = ((scelta && scelta.supplementi) || []).map((id) => S.tariffario.find((x) => x.id === id)).filter(Boolean);
+    const tariffa = v.tariffa, extra = somma(supp.map((x) => x.tariffa)), lordo = r2(tariffa + extra);
+    const convenzione = !!(scelta && scelta.convenzione);
+    const riduzione = convenzione ? r2(lordo * S.riduzione / 100) : 0;
+    const base = r2(lordo - riduzione);
+    const fissi = {};
+    for (const f of S.figure) if (typeof f.euro === 'number') fissi[f.figura] = f.euro;
+    let avvisi = [];
+    let righe = S.figure.map((f) => {
+      if (typeof f.euro === 'number') {
+        const a = S.figure.find((x) => x.toglie === f.figura);
+        return { figura: f.figura, euro: f.euro, importo: f.euro, regola: 'importo fisso' + (a ? ' (tolto al ' + a.figura + ')' : '') };
+      }
+      const quota = r2(base * f.perc / 100), meno = f.toglie ? fissi[f.toglie] || 0 : 0;
+      const importo = r2(quota - meno);
+      const avviso = importo < 0 ? 'Quota negativa per ' + f.figura + ': ' + perc(f.perc) + ' della base (' + euro(quota) + ') è meno di ' + euro(meno) + ' da togliere per ' + f.toglie : '';
+      if (avviso) avvisi.push(avviso);
+      return { figura: f.figura, perc: f.perc, quota, toglie: f.toglie || '', meno, importo, avviso, regola: perc(f.perc) + ' della base' + (meno ? ' - ' + euro(meno) + ' (' + f.toglie + ')' : '') };
+    });
+    // tariffa bassa: se una quota verrebbe negativa e lo schema lo prevede (tariffa_bassa.tutto_a),
+    // tutta la base va a quella figura e le altre sono a 0 €
+    let tariffaBassa = null;
+    const negative = righe.filter((r) => r.importo < 0).map((r) => r.figura);
+    if (negative.length && S.tuttoA) {
+      tariffaBassa = { a: S.tuttoA, negative };
+      avvisi = [];
+      righe = righe.map((r) => r.figura === S.tuttoA
+        ? Object.assign({}, r, { importo: base, avviso: '', regola: 'tutta la base (tariffa bassa)' })
+        : Object.assign({}, r, { importo: 0, avviso: '', regola: '0 € (tariffa bassa: tutto al ' + S.tuttoA + ')' }));
+    }
+    const totale = somma(righe.map((x) => x.importo));
+    const resto = r2(base - totale);
+    const avvisoResto = resto < 0 ? 'Le quote superano la base di calcolo' : '';
+    if (avvisoResto) avvisi.push(avvisoResto);
+    return { ok: true, voce: v, supp, tariffa, extra, lordo, convenzione, riduzionePerc: S.riduzione, riduzione, base, righe, totale, resto, percTot: tariffaBassa ? 100 : S.percTot, avvisi, avvisoResto, tariffaBassa };
+  }
+
+  /** Spiegazione della regola per la tariffa bassa ('' se non si applica). */
+  function notaTariffaBassa(x) {
+    const t = x && x.tariffaBassa;
+    if (!t) return '';
+    const n = t.negative;
+    const chi = n.length === 1 ? 'la quota di ' + n[0] + ' sarebbe negativa' : 'le quote di ' + n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1] + ' sarebbero negative';
+    return 'Tariffa bassa: con le percentuali ' + chi + ', quindi tutta la base va al ' + t.a + ' e le altre figure sono a 0 €.';
+  }
+
+  /**
+   * Righe da mettere nei file: solo le figure scelte all'esportazione (nomi; null = tutte).
+   * Il calcolo non cambia: le quote restano quelle dello schema, una figura esclusa non sposta niente sulle altre.
+   * → { righe, tutte, n, N, totale, resto (null se non ci sono tutte), avvisi (senza quelli delle figure escluse) }
+   */
+  function vista(x, scelte) {
+    const sel = Array.isArray(scelte) ? x.righe.filter((r) => scelte.indexOf(r.figura) >= 0) : x.righe.slice();
+    const tutte = sel.length === x.righe.length;
+    const fuori = x.righe.filter((r) => sel.indexOf(r) < 0);
+    const avvisi = x.avvisi.filter((a) => !fuori.some((r) => r.avviso && r.avviso === a) && (tutte || a !== x.avvisoResto));
+    return { righe: sel, tutte, n: sel.length, N: x.righe.length, totale: tutte ? x.totale : somma(sel.map((r) => r.importo)), resto: tutte ? x.resto : null, avvisi };
+  }
+
+  // ---------- file ----------
+  const oggiDmy = (d) => { d = d || new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
+  const nomeFile = (s) => U(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+
+  /**
+   * Excel riepilogativo: foglio "Compensi" (una riga per paziente, con formule) e foglio "Schema" (percentuali e importi).
+   * casi: [{ nome, nascita, cf, quando, intervento, accesso, assicurazione, calc }] (calc = risultato di calcola, ok)
+   */
+  function excel(ExcelJS, casi, c, opz) {
+    opz = opz || {};
+    const S = schema(c).s;
+    const scelte = Array.isArray(opz.figure) ? opz.figure : null;
+    const viste = casi.map((k) => vista(k.calc, scelte));
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Lista Operatoria'; wb.created = opz.data || new Date();
+    wb.calcProperties.fullCalcOnLoad = true;
+    const EUR = '#,##0.00 "€"', PCT = '0.0%';
+    const bordo = { style: 'thin', color: { argb: 'FFD2DDDA' } };
+    const tutto = { top: bordo, left: bordo, bottom: bordo, right: bordo };
+    const testa = (cell) => { cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B6E5F' } }; cell.alignment = { vertical: 'middle', wrapText: true }; cell.border = tutto; };
+    const L = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const fig = S.figure.filter((f) => !scelte || scelte.indexOf(f.figura) >= 0), nFig = fig.length, NF = S.figure.length, tutte = nFig === NF;
+    const fisso = (nome) => (S.figure.find((x) => x.figura === nome) || {}).euro || 0;
+    // righe del foglio Schema (servono già alle formule del foglio Compensi)
+    const rigaFig = {}; fig.forEach((f, i) => { rigaFig[f.figura] = 4 + i; });
+    const rTotS = 4 + nFig, rRid = rTotS + 2;
+    const ref = (col, nome) => 'Schema!$' + col + '$' + rigaFig[nome];
+    const refRid = 'Schema!$B$' + rRid;
+
+    // --- foglio Compensi ---
+    const ws = wb.addWorksheet('Compensi', { views: [{ state: 'frozen', xSplit: 2, ySplit: 4 }] });
+    const cols = [
+      ['N.', 5], ['Paziente', 28], ['Data di nascita', 12], ['Codice fiscale', 19], ['Ricovero / intervento', 22],
+      ['Intervento (dalla lista)', 34], ['Accesso', 12], ['Voce del tariffario', 44], ['Tariffa della voce', 13], ['Supplementi', 12],
+      ['Convenzione assicurazione', 13], ['Riduzione', 12], ['Base di calcolo', 13]
+    ].concat(fig.map((f) => [f.figura + (typeof f.perc === 'number' ? ' (' + perc(f.perc) + (f.toglie ? ' - ' + euro(fisso(f.toglie)) : '') + ')' : ' (fisso)'), 14]),
+      [[tutte ? 'Totale figure' : 'Totale figure incluse (' + nFig + ' su ' + NF + ')', 14]], tutte ? [['Resto della tariffa', 13]] : [], [['Note e avvisi', 40]]);
+    ws.columns = cols.map(([, w]) => ({ width: w }));
+    const cTar = L(8), cSup = L(9), cConv = L(10), cRid = L(11), cBase = L(12), iFig = 13;
+    const cTot = L(iFig + nFig), cResto = tutte ? L(iFig + nFig + 1) : null, iAvv = iFig + nFig + (tutte ? 2 : 1);
+    ws.getCell('A1').value = 'Compensi équipe – ricoveri in libera professione'; ws.getCell('A1').font = { bold: true, size: 14 };
+    ws.getCell('A2').value = 'Creato il ' + oggiDmy(opz.data) + ' · ' + casi.length + (casi.length === 1 ? ' paziente' : ' pazienti') + (tutte ? '' : ' · figure incluse: ' + nFig + ' su ' + NF) + ' · riduzione con convenzione assicurativa ' + perc(S.riduzione) + (S.fonte ? ' · tariffario: ' + S.fonte : '');
+    ws.getCell('A2').font = { color: { argb: 'FF4B5F5A' } };
+    const hr = ws.getRow(4); hr.values = cols.map(([t]) => t); hr.height = 48; hr.eachCell(testa);
+    casi.forEach((k, i) => {
+      const r = 5 + i, x = k.calc, v = viste[i];
+      const quote = v.righe.map((rg, j) => {
+        const f = fig[j];
+        if (x.tariffaBassa) return f.figura === x.tariffaBassa.a ? { formula: cBase + r, result: rg.importo } : 0;
+        if (typeof f.euro === 'number') return { formula: ref('C', f.figura), result: rg.importo };
+        return { formula: 'ROUND($' + cBase + r + '*' + ref('B', f.figura) + ',2)' + (f.toglie ? '-' + ref('D', f.figura) : ''), result: rg.importo };
+      });
+      const avv = (k.avvisi || []).concat(v.avvisi);
+      const note = [notaTariffaBassa(x)].filter(Boolean).concat(avv);
+      ws.getRow(r).values = [i + 1, k.nome, k.nascita, k.cf, (k.eseguito ? 'operato il ' : 'ricovero ') + k.quando, k.intervento, k.accesso,
+        etichetta(x.voce) + x.supp.map((s) => ' + ' + s.nome).join(''), x.tariffa, x.extra, x.convenzione ? 'SI' : 'NO',
+        { formula: 'IF(' + cConv + r + '="SI",ROUND((' + cTar + r + '+' + cSup + r + ')*' + refRid + ',2),0)', result: x.riduzione },
+        { formula: cTar + r + '+' + cSup + r + '-' + cRid + r, result: x.base }]
+        .concat(quote, [{ formula: 'SUM(' + L(iFig) + r + ':' + L(iFig + nFig - 1) + r + ')', result: v.totale }],
+          tutte ? [{ formula: cBase + r + '-' + cTot + r, result: x.resto }] : [], [note.join(' · ')]);
+      ws.getRow(r).eachCell({ includeEmpty: true }, (cl, n) => {
+        cl.border = tutto; cl.alignment = { vertical: 'top', wrapText: true };
+        if (n >= 9 && n !== 11 && n <= iAvv) cl.numFmt = EUR;
+      });
+      ws.getCell(cBase + r).font = { bold: true }; ws.getCell(cTot + r).font = v.totale < 0 ? { bold: true, color: { argb: 'FF9C2F1C' } } : { bold: true };
+      if (avv.length) ws.getCell(L(iAvv) + r).font = { color: { argb: 'FF9C2F1C' } };
+      v.righe.forEach((rg, j) => { if (rg.importo < 0) ws.getCell(L(iFig + j) + r).font = { bold: true, color: { argb: 'FF9C2F1C' } }; });
+    });
+    // riga dei totali (formule, con il risultato già calcolato per chi apre il file senza ricalcolo)
+    const rT = 5 + casi.length;
+    const tot = (fn) => somma(casi.map((k) => fn(k.calc)));
+    const totV = (fn) => somma(viste.map(fn));
+    const totali = { [cTar]: tot((x) => x.tariffa), [cSup]: tot((x) => x.extra), [cRid]: tot((x) => x.riduzione), [cBase]: tot((x) => x.base), [cTot]: totV((v) => v.totale) };
+    if (tutte) totali[cResto] = tot((x) => x.resto);
+    fig.forEach((f, j) => { totali[L(iFig + j)] = totV((v) => v.righe[j].importo); });
+    ws.getCell('B' + rT).value = 'Totale';
+    for (const [colL, v] of Object.entries(totali)) {
+      const cl = ws.getCell(colL + rT);
+      cl.value = { formula: casi.length ? 'SUM(' + colL + '5:' + colL + (rT - 1) + ')' : '0', result: v };
+      cl.numFmt = EUR;
+    }
+    ws.getRow(rT).eachCell({ includeEmpty: true }, (cl) => { cl.font = { bold: true }; cl.border = { top: { style: 'medium' }, bottom: bordo }; });
+    const rN = rT + 2;
+    ws.getCell('A' + rN).value = 'Nota: ' + S.nota;
+    ws.mergeCells('A' + rN + ':' + L(12) + rN);
+    ws.getCell('A' + rN).font = { italic: true, bold: true }; ws.getCell('A' + rN).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(rN).height = 22;
+    ws.getCell('A' + (rN + 1)).value = 'Come si calcola: foglio "Schema". Gli importi sono formule: se cambia una percentuale nel foglio Schema, i compensi si ricalcolano.';
+    ws.getCell('A' + (rN + 1)).font = { color: { argb: 'FF4B5F5A' } };
+    ws.autoFilter = { from: 'A4', to: L(iAvv) + '4' };
+    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '4:4', margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
+    ws.headerFooter = { oddFooter: '&L' + ('Nota: ' + S.nota).replace(/&/g, '&&') + '&RPagina &P di &N' };
+
+    // --- foglio Schema ---
+    const sh = wb.addWorksheet('Schema');
+    sh.columns = [{ width: 30 }, { width: 14 }, { width: 14 }, { width: 22 }, { width: 62 }];
+    sh.getCell('A1').value = 'Schema di riparto della tariffa'; sh.getCell('A1').font = { bold: true, size: 14 };
+    sh.getRow(3).values = ['Figura', 'Percentuale della base', 'Importo fisso', 'Da togliere', 'Come si calcola'];
+    sh.getRow(3).eachCell(testa); sh.getRow(3).height = 32;
+    fig.forEach((f) => {
+      const r = rigaFig[f.figura];
+      const a = S.figure.find((x) => x.toglie === f.figura);
+      // "Da togliere": collegato all'importo fisso se quella figura è nel file, altrimenti scritto come numero
+      const meno = f.toglie ? (rigaFig[f.toglie] ? { formula: 'C' + rigaFig[f.toglie], result: fisso(f.toglie) } : fisso(f.toglie)) : null;
+      sh.getRow(r).values = [f.figura, typeof f.perc === 'number' ? Math.round(f.perc * 1e4) / 1e6 : null, typeof f.euro === 'number' ? f.euro : null, meno,
+        typeof f.perc === 'number' ? perc(f.perc) + ' della base di calcolo' + (f.toglie ? ', meno ' + euro(fisso(f.toglie)) + ' (' + f.toglie + ')' : '') : 'Importo fisso' + (a ? ', tolto alla quota del ' + a.figura : '')];
+      sh.getCell('B' + r).numFmt = PCT; sh.getCell('C' + r).numFmt = EUR; sh.getCell('D' + r).numFmt = EUR;
+      for (let n = 1; n <= 5; n++) { const cl = sh.getRow(r).getCell(n); cl.border = tutto; cl.alignment = { vertical: 'top', wrapText: true }; }
+    });
+    const percIncl = r2(fig.reduce((t, f) => t + (typeof f.perc === 'number' ? f.perc : 0), 0));
+    sh.getCell('A' + rTotS).value = tutte ? 'Totale percentuali' : 'Totale percentuali delle figure incluse'; sh.getCell('A' + rTotS).font = { bold: true };
+    sh.getCell('B' + rTotS).value = { formula: 'SUM(B4:B' + (rTotS - 1) + ')', result: Math.round(percIncl * 1e4) / 1e6 }; sh.getCell('B' + rTotS).numFmt = PCT; sh.getCell('B' + rTotS).font = { bold: true };
+    sh.getCell('A' + rRid).value = 'Riduzione con convenzione assicurativa'; sh.getCell('A' + rRid).font = { bold: true };
+    sh.getCell('B' + rRid).value = Math.round(S.riduzione * 1e4) / 1e6; sh.getCell('B' + rRid).numFmt = '0%';
+    const spiega = [
+      'Base di calcolo = tariffa della voce + supplementi, meno la riduzione se il paziente ha la convenzione con l\'assicurazione.',
+      'Ogni quota in percentuale si arrotonda al centesimo; poi si toglie l\'importo della colonna "Da togliere".',
+      S.tuttoA ? 'Tariffa bassa: se con le percentuali una quota verrebbe negativa, tutta la base va al ' + S.tuttoA + ' e le altre figure sono a 0 € (nessun resto).' : '',
+      tutte ? 'Resto della tariffa = base di calcolo meno il totale delle figure (' + perc(100 - S.percTot) + ' della base): non è attribuito alle figure di questo schema.'
+        : 'Nel file ci sono solo le figure scelte all\'esportazione (' + nFig + ' su ' + NF + '): il totale è la somma delle loro quote. Le quote sono le stesse dello schema completo.',
+      S.fonte ? 'Tariffario: ' + S.fonte + '.' : ''
+    ].filter(Boolean);
+    spiega.forEach((t, i) => { const r = rRid + 2 + i, cl = sh.getCell('A' + r); cl.value = t; sh.mergeCells('A' + r + ':E' + r); cl.alignment = { wrapText: true, vertical: 'top' }; sh.getRow(r).height = 30; });
+    const rNS = rRid + 3 + spiega.length;
+    sh.getCell('A' + rNS).value = 'Nota: ' + S.nota; sh.mergeCells('A' + rNS + ':E' + rNS);
+    sh.getCell('A' + rNS).font = { italic: true, bold: true }; sh.getCell('A' + rNS).alignment = { wrapText: true }; sh.getRow(rNS).height = 30;
+    sh.pageSetup = { orientation: 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+    sh.headerFooter = { oddFooter: '&L' + ('Nota: ' + S.nota).replace(/&/g, '&&') };
+    return wb;
+  }
+
+  /**
+   * PDF: una pagina per paziente. Testo scritto nella pagina (niente campi o annotazioni), font standard del PDF.
+   * caso: come per excel(), più { assicurazione, drg }
+   */
+  function pdf(jsPDF, casi, c, opz) {
+    opz = opz || {};
+    const S = schema(c).s;
+    const scelte = Array.isArray(opz.figure) ? opz.figure : null;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    doc.setProperties({ title: 'Compensi équipe – libera professione', creator: 'Lista Operatoria' });
+    const W = 595.28, H = 841.89, M = 48, R = W - M;
+    const INK = [18, 32, 28], MUTED = [75, 95, 90], LINE = [210, 221, 218], ACC = [11, 110, 95], BAD = [156, 47, 28], ZEBRA = [241, 245, 244], BAD_BG = [250, 223, 216];
+    const col = (c3) => doc.setTextColor(c3[0], c3[1], c3[2]);
+    const font = (stile, size) => { doc.setFont('helvetica', stile); doc.setFontSize(size); };
+    const quando = oggiDmy(opz.data);
+
+    casi.forEach((k, idx) => {
+      if (idx) doc.addPage();
+      const x = k.calc, v = vista(x, scelte);
+      let y = M;
+      // intestazione
+      font('bold', 16); col(INK); doc.text('Schema compensi équipe', M, y + 4);
+      font('normal', 9); col(MUTED); doc.text('Ricovero in libera professione · creato il ' + quando, R, y + 4, { align: 'right' });
+      y += 14; doc.setDrawColor(ACC[0], ACC[1], ACC[2]); doc.setLineWidth(1.5); doc.line(M, y, R, y); y += 22;
+
+      const sezione = (titolo) => { font('bold', 8); col(MUTED); doc.text(titolo.toUpperCase(), M, y, { charSpace: 0.8 }); y += 6; doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.setLineWidth(0.6); doc.line(M, y, R, y); y += 13; };
+      const voce = (lab, val, bold) => {
+        font('normal', 9); col(MUTED); doc.text(lab, M, y);
+        font(bold ? 'bold' : 'normal', 10); col(INK);
+        const righe = doc.splitTextToSize(String(val || '—'), R - (M + 150));
+        doc.text(righe, M + 150, y); y += 13.5 * righe.length + 1;
+      };
+
+      sezione('Paziente');
+      voce('Cognome e nome', k.nome, true);
+      voce('Data di nascita', k.nascita);
+      voce('Codice fiscale', k.cf);
+      voce(k.eseguito ? 'Intervento eseguito' : 'Ricovero previsto', k.quando);
+      voce('Assicurazione', k.assicurazione);
+      voce('Convenzione con assicurazione', x.convenzione ? 'SI (riduzione ' + perc(x.riduzionePerc) + ')' : 'NO');
+      y += 8;
+      sezione('Intervento');
+      voce('Intervento (dalla lista)', k.intervento + (k.accesso ? ' · accesso: ' + k.accesso.toLowerCase() : ''));
+      voce('Voce del tariffario', etichetta(x.voce), true);
+      for (const s of x.supp) voce('Supplemento', etichetta(s));
+      if (k.drg) voce('DRG della richiesta', k.drg);
+      y += 8;
+
+      sezione('Calcolo della base');
+      const importo = (lab, val, opz2) => {
+        opz2 = opz2 || {};
+        font(opz2.bold ? 'bold' : 'normal', 10); col(INK);
+        doc.text(lab, M, y); doc.text(euro(val), R, y, { align: 'right' }); y += 15;
+      };
+      importo('Tariffa della voce', x.tariffa);
+      for (const s of x.supp) importo('Supplemento', s.tariffa);
+      if (x.convenzione) importo('Riduzione ' + perc(x.riduzionePerc) + ' (convenzione con assicurazione)', -x.riduzione);
+      doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.setLineWidth(0.6); doc.line(M, y - 10, R, y - 10);
+      y += 2; importo('Base di calcolo', x.base, { bold: true });
+      y += 8;
+
+      sezione('Quote delle figure');
+      const cx1 = M + 8, cx2 = M + 175, cx3 = R - 8;
+      font('bold', 8.5); col(MUTED);
+      doc.text('Figura', cx1, y); doc.text('Come si calcola', cx2, y); doc.text('Importo', cx3, y, { align: 'right' });
+      y += 6;
+      v.righe.forEach((rg, i) => {
+        const h = 19;
+        if (i % 2 === 0) { doc.setFillColor(ZEBRA[0], ZEBRA[1], ZEBRA[2]); doc.rect(M, y, R - M, h, 'F'); }
+        const neg = rg.importo < 0;
+        font('bold', 10); col(INK); doc.text(rg.figura, cx1, y + 13);
+        font('normal', 9.5); col(MUTED); doc.text(rg.regola, cx2, y + 13);
+        font('bold', 10); col(neg ? BAD : INK); doc.text(euro(rg.importo), cx3, y + 13, { align: 'right' });
+        y += h;
+      });
+      doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setLineWidth(0.9); doc.line(M, y, R, y);
+      y += 15;
+      font('bold', 10.5); col(INK);
+      doc.text(v.tutte ? 'Totale alle figure' : 'Totale delle figure incluse', cx1, y); font('normal', 9.5); col(MUTED);
+      doc.text(v.tutte ? (x.tariffaBassa ? 'tutta la base (tariffa bassa)' : perc(x.percTot) + ' della base') : v.n + (v.n === 1 ? ' figura' : ' figure') + ' su ' + v.N + ' dello schema', cx2, y);
+      font('bold', 10.5); col(v.totale < 0 ? BAD : INK); doc.text(euro(v.totale), cx3, y, { align: 'right' });
+      y += 16;
+      if (v.tutte) {
+        font('normal', 10); col(INK); doc.text('Resto della tariffa', cx1, y); font('normal', 9.5); col(MUTED);
+        doc.text(x.tariffaBassa ? 'nessun resto: tutta la base va al ' + x.tariffaBassa.a : perc(100 - x.percTot) + ' della base, non attribuito alle figure di questo schema', cx2, y);
+        font('normal', 10); col(INK); doc.text(euro(x.resto), cx3, y, { align: 'right' });
+        y += 14;
+      }
+
+      const nb = notaTariffaBassa(x);
+      if (nb) {
+        y += 8;
+        font('normal', 9.5);
+        const righe = doc.splitTextToSize(nb, R - M - 20);
+        const h = 12 * righe.length + 12;
+        doc.setFillColor(ZEBRA[0], ZEBRA[1], ZEBRA[2]); doc.rect(M, y, R - M, h, 'F');
+        col(INK); doc.text(righe, M + 10, y + 15); y += h;
+      }
+
+      const avvisi = (k.avvisi || []).concat(v.avvisi);
+      if (avvisi.length) {
+        y += 8;
+        font('bold', 9.5);
+        const righe = doc.splitTextToSize('Da verificare: ' + avvisi.join(' · '), R - M - 20);
+        const h = 12 * righe.length + 12;
+        doc.setFillColor(BAD_BG[0], BAD_BG[1], BAD_BG[2]); doc.rect(M, y, R - M, h, 'F');
+        col(BAD); doc.text(righe, M + 10, y + 15); y += h;
+      }
+
+      // nota in fondo alla pagina, sopra il piè di pagina
+      font('bold', 10);
+      const nota = doc.splitTextToSize('Nota: ' + S.nota, R - M - 24);
+      const hN = 13 * nota.length + 16, yN = H - M - 26 - hN;
+      doc.setDrawColor(ACC[0], ACC[1], ACC[2]); doc.setLineWidth(1); doc.setFillColor(220, 239, 234); doc.rect(M, yN, R - M, hN, 'FD');
+      col(INK); doc.text(nota, M + 12, yN + 17);
+      // piè di pagina
+      font('normal', 7.5); col(MUTED);
+      if (S.fonte) doc.text(doc.splitTextToSize('Tariffario: ' + S.fonte, R - M - 80), M, H - M + 4);
+    });
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) { doc.setPage(i); font('normal', 7.5); col(MUTED); doc.text('Pagina ' + i + ' di ' + n, R, H - M + 4, { align: 'right' }); }
+    return doc;
+  }
+
+  return { r2, euro, perc, U, schema, controllaCoerenza, etichetta, gruppi, supplementi, isSupplemento, componenti, proponi, calcola, notaTariffaBassa, vista, excel, pdf, oggiDmy, nomeFile, REGOLE };
+});
+
+</script>
+<script>
+/* Modulo "Compensi LP" dentro l'app Lista Operatoria: si apre dal pannello Preventivi LP (tasto "Compensi…").
+ * Per i pazienti in libera professione, in lista o già operati: voce del tariffario, convenzione con l'assicurazione
+ * e quota di ogni figura dell'équipe. Esporta un Excel riepilogativo e i PDF (uno per paziente o uno unico).
+ * Tariffario, percentuali e importi arrivano da window.PREV_CONFIG.compensi (dati privati, non sono nel codice).
+ * Le scelte si salvano nella scheda del paziente, campo preventivo.compensi, e si sincronizzano come il resto.
+ * Richiede: window.PreventiviCore, window.CompensiCore, window.ExcelJS, window.jspdf. */
+(function () {
+  'use strict';
+  const C = window.PreventiviCore, K = window.CompensiCore;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const S = { db: null, unsub: null, attesa: {}, casi: [], sel: null, gruppo: 'lista', mobileEditor: false, root: null, dir: null };
+  const cfg = () => (window.PREV_CONFIG || {}).compensi || null;
+  const dmy = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : (iso || ''));
+  const isoOggi = (d) => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+
+  // ---------- pazienti in libera professione (in lista e operati) ----------
+  function carica() {
+    const out = [];
+    for (const [id, a] of Object.entries(S.attesa)) {
+      if (!a) continue;
+      const p = C.normalizePatient(C.daListaOperatoria(a, id));
+      if (!C.isLP(p)) continue;
+      const pv = a.preventivo || {};
+      const r = C.buildRequest(p, pv);
+      const eseguito = a.stato === 'eseguito';
+      out.push({
+        key: id, p, r, a, pv, cp: pv.compensi || {}, eseguito,
+        quando: eseguito ? (a.dataEsecuzione ? dmy(a.dataEsecuzione) : 'data non indicata') : (r.data_ric || 'data di ricovero non indicata'),
+        ordine: eseguito ? -Number(String(a.dataEsecuzione || '').replace(/-/g, '') || 0) : C.sortKeyData(r.data_ric)
+      });
+    }
+    out.sort((x, y) => x.ordine - y.ordine || (x.p.cognome + ' ' + x.p.nome).localeCompare(y.p.cognome + ' ' + y.p.nome, 'it'));
+    S.casi = out;
+  }
+  const delGruppo = (g) => S.casi.filter((x) => (g === 'operati') === x.eseguito);
+
+  // Scelte del paziente: salvate (preventivo.compensi) o proposte (intervento, accesso, assicurazione della richiesta)
+  function scelta(x) {
+    const cp = x.cp, has = (k) => Object.prototype.hasOwnProperty.call(cp, k) && cp[k] !== null && cp[k] !== undefined;
+    const prop = K.proponi({ intervento: x.r.intervento, accesso: x.a.accesso || '', redo: x.r.redo }, cfg());
+    return {
+      prop,
+      voce: has('voce') ? cp.voce : prop.voce, voceScelta: has('voce'),
+      supplementi: has('supplementi') ? cp.supplementi : prop.supplementi, suppScelti: has('supplementi'),
+      convenzione: has('convenzione') ? !!cp.convenzione : x.r.assicurazione === 'SI', convScelta: has('convenzione'),
+      includi: has('includi') ? !!cp.includi : !x.eseguito && (x.pv.includi === undefined ? true : !!x.pv.includi)
+    };
+  }
+  const calcolo = (s) => K.calcola({ voce: s.voce, supplementi: s.supplementi, convenzione: s.convenzione }, cfg());
+  function avvisiCaso(x, s) {
+    const out = [];
+    if (s.voce && !s.voceScelta) out.push('voce del tariffario proposta dall\'intervento, non ancora confermata');
+    if (!s.voceScelta) out.push(...s.prop.avvisi);
+    if (!s.convScelta && !x.r.assicurazione) out.push('assicurazione da chiedere: convenzione da confermare');
+    return out;
+  }
+  const assTesto = (r) => (r.assicurazione === 'SI' ? 'SI' + (r.assicurazione_nome ? ' – ' + r.assicurazione_nome : '') : r.assicurazione === 'NO' ? 'NO' : 'da chiedere');
+
+  // Scrive preventivo.compensi nella scheda (documento completo, come il modulo Preventivi)
+  async function salva(k, fn) {
+    const ref = S.db.doc('attesa/' + k);
+    const cur = (await ref.get()).data();
+    if (!cur) return;
+    const pv = Object.assign({}, cur.preventivo || {});
+    const cp = Object.assign({}, pv.compensi || {});
+    fn(cp);
+    for (const key of Object.keys(cp)) if (cp[key] === undefined) delete cp[key];
+    pv.compensi = cp;
+    await ref.set(Object.assign({}, cur, { preventivo: pv }));
+  }
+
+  // ---------- apertura / chiusura ----------
+  async function open() {
+    S.root = document.getElementById('prev-root');
+    if (!S.root) { S.root = document.createElement('div'); S.root.id = 'prev-root'; document.body.appendChild(S.root); }
+    S.db = S.db || (await window.claude.use('db'));
+    S.root.hidden = false;
+    document.documentElement.classList.add('prev-open');
+    const sc = K.schema(cfg());
+    if (!sc.ok) {
+      S.root.innerHTML = '<div class="pv" role="dialog" aria-modal="true" aria-labelledby="cp-title"><header class="pv-top"><h2 id="cp-title">Compensi LP</h2><span class="pv-sp"></span>' +
+        '<button class="btn" id="cp-back">← Richieste</button><button class="btn" id="cp-close">Chiudi</button></header>' +
+        '<div class="pv-editor"><div class="banner warn"><p><strong>Su questo dispositivo manca il tariffario dei compensi' + (cfg() ? ' (' + esc(sc.errori.join('; ')) + ')' : '') + '.</strong> ' +
+        'Tariffario e percentuali non sono pubblicati su internet: arrivano dal PC con il modello della richiesta. Apri l\'app sul PC, poi sincronizza in Wi‑Fi (Dati → Sincronizza ora) e riapri.</p></div></div></div>';
+      S.root.querySelector('#cp-close').onclick = close;
+      S.root.querySelector('#cp-back').onclick = back;
+      return;
+    }
+    if (!S.unsub) S.unsub = S.db.collection('attesa').onSnapshot((snap) => {
+      S.attesa = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      carica();
+      if (!S.sel || !S.casi.some((x) => x.key === S.sel)) { const f = delGruppo(S.gruppo)[0]; S.sel = f ? f.key : null; }
+      render();
+    });
+  }
+  function close() {
+    if (S.unsub) { S.unsub(); S.unsub = null; }
+    if (S.root) { S.root.hidden = true; S.root.innerHTML = ''; }
+    document.documentElement.classList.remove('prev-open');
+  }
+  function back() { close(); if (window.Preventivi) window.Preventivi.open(); }
+
+  // ---------- render (conserva il campo attivo e lo scorrimento) ----------
+  function render() {
+    if (!S.root || S.root.hidden) return;
+    const a = document.activeElement, focusId = a && S.root.contains(a) ? a.id : null;
+    const scroll = (S.root.querySelector('.pv-editor') || {}).scrollTop || 0;
+    const listScroll = (S.root.querySelector('.pv-list') || {}).scrollTop || 0;
+    const inc = S.casi.filter((x) => scelta(x).includi), nInc = inc.filter((x) => calcolo(scelta(x)).ok).length, nSenza = inc.length - nInc;
+    const vis = delGruppo(S.gruppo);
+    const nL = delGruppo('lista').length, nO = delGruppo('operati').length;
+    S.root.innerHTML =
+      '<div class="pv" role="dialog" aria-modal="true" aria-labelledby="cp-title">' +
+      '<header class="pv-top"><h2 id="cp-title">Compensi LP</h2>' +
+      '<span class="pv-count">' + nInc + ' da esportare' + (nSenza ? ' · ' + nSenza + ' senza voce del tariffario' : '') + '</span><span class="pv-sp"></span>' +
+      '<button class="btn primary" id="cp-exp" ' + (nInc ? '' : 'disabled') + '>Esporta compensi…</button>' +
+      '<button class="btn" id="cp-back">← Richieste</button><button class="btn" id="cp-close">Chiudi</button></header>' +
+      '<div class="pv-body' + (S.mobileEditor ? ' show-ed' : '') + '">' +
+      '<aside class="pv-list" aria-label="Pazienti in libera professione">' +
+      '<div class="pv-lhead"><div class="cp-seg" role="radiogroup" aria-label="Quali pazienti">' +
+      '<label><input type="radio" name="cp-gr" id="cp-gr-lista" value="lista"' + (S.gruppo === 'lista' ? ' checked' : '') + '><span>Da operare <b>' + nL + '</b></span></label>' +
+      '<label><input type="radio" name="cp-gr" id="cp-gr-operati" value="operati"' + (S.gruppo === 'operati' ? ' checked' : '') + '><span>Operati <b>' + nO + '</b></span></label></div>' +
+      '<div>Pazienti in libera professione. Spunta chi va nel file dei compensi.</div></div>' +
+      (vis.length ? vis.map(itemHtml).join('') : '<p class="muted pv-pad">' + (S.gruppo === 'operati' ? 'Nessun paziente in libera professione già operato.' : 'Nessun paziente in libera professione in lista d\'attesa.') + '</p>') +
+      '</aside><section class="pv-editor">' + editorHtml() + '</section></div></div>';
+    bind();
+    const ed = S.root.querySelector('.pv-editor'); if (ed) ed.scrollTop = scroll;
+    const li = S.root.querySelector('.pv-list'); if (li) li.scrollTop = listScroll;
+    if (focusId) { const el = document.getElementById(focusId); if (el) el.focus({ preventScroll: true }); }
+  }
+
+  function itemHtml(x) {
+    const s = scelta(x), k = calcolo(s), avv = avvisiCaso(x, s).concat(k.ok ? k.avvisi : []);
+    return '<div class="pv-item' + (x.key === S.sel ? ' sel' : '') + '" data-k="' + esc(x.key) + '">' +
+      '<input type="checkbox" aria-label="Compensi di ' + esc(x.r.cognome_nome) + ' nel file" ' + (s.includi ? 'checked' : '') + '>' +
+      '<span class="nm">' + esc(x.r.cognome_nome) + '</span>' +
+      '<span class="sub">' + esc((x.eseguito ? 'operato il ' : '') + x.quando) + ' · ' + esc(x.r.intervento || 'intervento non indicato') + '</span>' +
+      '<span class="badges">' + (k.ok ? '<span class="pill pv-ok">base ' + esc(K.euro(k.base)) + '</span>' : '<span class="pill pv-err">voce da scegliere</span>') +
+      (avv.length ? '<span class="pill pv-warn">' + avv.length + ' da verificare</span>' : '') +
+      (x.cp.esportato ? '<span class="pill pv-done">esportato ' + esc(dmy(x.cp.esportato)) + '</span>' : '') + '</span></div>';
+  }
+
+  const row = (label, html, cls, id) => '<div class="pv-row' + (cls || '') + '"><div class="lbl">' + (id ? '<label for="' + id + '">' + esc(label) + '</label>' : esc(label)) + '</div><div>' + html + '</div></div>';
+
+  function vociHtml(sel) {
+    const opt = (v) => '<option value="' + esc(v.id) + '"' + (v.id === sel ? ' selected' : '') + '>' + esc(v.nome + (v.variante ? ' — ' + v.variante : '') + ' · ' + K.euro(v.tariffa)) + '</option>';
+    const g = K.gruppi(cfg());
+    const fuori = sel && !g.some((x) => x.voci.some((v) => v.id === sel)) ? '<option value="' + esc(sel) + '" selected>Voce non più nel tariffario: ' + esc(sel) + '</option>' : '';
+    return '<option value=""' + (sel ? '' : ' selected') + '>— scegli la voce del tariffario —</option>' + fuori +
+      g.map((x) => '<optgroup label="' + esc([x.codici, x.nome].filter(Boolean).join(' - ')) + '">' + x.voci.map(opt).join('') + '</optgroup>').join('');
+  }
+
+  function quoteHtml(k) {
+    if (!k.ok) return '<p class="pv-pad"><span class="pv-msg err">' + esc(k.errore) + '</span></p>';
+    const r = (lab, val, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th scope="row">' + esc(lab) + '</th><td class="num">' + esc(K.euro(val)) + '</td></tr>';
+    const tb = k.tariffaBassa;
+    const totTxt = tb ? 'tutta la base (tariffa bassa)' : K.perc(k.percTot) + ' della base';
+    const restoTxt = tb ? 'nessun resto: tutta la base va al ' + tb.a : K.perc(100 - k.percTot) + ' della base, non attribuito alle figure';
+    return '<table class="cp-tab cp-base"><caption class="sr-only">Calcolo della base</caption><tbody>' +
+      r('Tariffa della voce', k.tariffa) + k.supp.map((s) => r('Supplemento', s.tariffa)).join('') +
+      (k.convenzione ? r('Riduzione ' + K.perc(k.riduzionePerc) + ' (convenzione con assicurazione)', -k.riduzione) : '') +
+      r('Base di calcolo', k.base, 'tot') + '</tbody></table>' +
+      '<table class="cp-tab"><caption class="sr-only">Quote delle figure</caption><thead><tr><th scope="col">Figura</th><th scope="col">Come si calcola</th><th scope="col" class="num">Importo</th></tr></thead><tbody>' +
+      k.righe.map((g) => '<tr><th scope="row">' + esc(g.figura) + '<span class="cp-reg-m">' + esc(g.regola) + '</span></th><td class="regola">' + esc(g.regola) + '</td><td class="num' + (g.importo < 0 ? ' neg' : '') + '">' + esc(K.euro(g.importo)) + '</td></tr>').join('') +
+      '</tbody><tfoot><tr><th scope="row">Totale alle figure<span class="cp-reg-m">' + esc(totTxt) + '</span></th><td class="regola">' + esc(totTxt) + '</td><td class="num">' + esc(K.euro(k.totale)) + '</td></tr>' +
+      '<tr><th scope="row">Resto della tariffa<span class="cp-reg-m">' + esc(restoTxt) + '</span></th><td class="regola">' + esc(restoTxt) + '</td><td class="num">' + esc(K.euro(k.resto)) + '</td></tr></tfoot></table>' +
+      (tb ? '<div class="pv-pad"><div class="pv-msg info">' + esc(K.notaTariffaBassa(k)) + '</div></div>' : '') +
+      (k.avvisi.length ? '<div class="pv-pad">' + k.avvisi.map((t) => '<div class="pv-msg err">' + esc(t) + '</div>').join('') + '</div>' : '');
+  }
+
+  function editorHtml() {
+    const x = S.casi.find((c) => c.key === S.sel);
+    if (!x) return '<p class="muted pv-pad">Scegli un paziente dall\'elenco.</p>';
+    const s = scelta(x), k = calcolo(s), r = x.r, c = cfg();
+    const coerenza = K.controllaCoerenza(c, (window.PREV_CONFIG || {}).equipe, (window.PREV_CONFIG || {}).consulenti);
+    const prop = s.prop, propV = prop.voce ? (c.tariffario.find((v) => v.id === prop.voce) || null) : null;
+    let hintVoce;
+    if (!prop.voce) hintVoce = '<div class="hint">Nessuna proposta: ' + esc(prop.motivo) + '.</div>';
+    else if (!s.voceScelta) hintVoce = '<div class="pv-msg warn">Proposta dall\'intervento (' + esc(prop.motivo) + '): da confermare.</div><div class="pv-inline" style="margin-top:6px"><button type="button" class="btn small primary" id="cp-conf">Conferma la voce</button></div>';
+    else if (s.voce !== prop.voce) hintVoce = '<div class="hint">Proposta dall\'intervento: ' + esc(K.etichetta(propV)) + '. <button type="button" class="btn small ghost" id="cp-prop">Usa la proposta</button></div>';
+    else hintVoce = '<div class="hint">Voce confermata (è anche quella proposta dall\'intervento).</div>';
+    if (!s.voceScelta && prop.avvisi.length) hintVoce += prop.avvisi.map((t) => '<div class="pv-msg warn">' + esc(t) + '</div>').join('');
+    const supp = K.supplementi(c);
+    const assHint = r.assicurazione ? 'Proposta dalla richiesta di preventivo (assicurazione ' + assTesto(r) + ').' : 'Nella richiesta l\'assicurazione è ancora da chiedere.';
+    return '<button type="button" class="btn small ghost pv-back" id="cp-bk">← Elenco pazienti</button>' +
+      '<div class="pv-ehead"><h3>' + esc(r.cognome_nome) + '</h3>' +
+      '<label class="check"><input type="checkbox" id="cp-inc" ' + (s.includi ? 'checked' : '') + '> Nel file dei compensi</label></div>' +
+      (coerenza.length ? '<div class="banner warn"><p><strong>Percentuali dei compensi diverse da quelle della richiesta di preventivo:</strong> ' + esc(coerenza.join('; ')) + '. Va aggiornato config.json sul PC.</p></div>' : '') +
+      '<div class="card pv-card"><h4>Paziente</h4>' +
+      row('Nascita · CF', '<div class="val">' + esc(r.nascita || '—') + ' · ' + esc(r.cf || 'codice fiscale assente') + '</div>') +
+      row(x.eseguito ? 'Intervento eseguito' : 'Ricovero previsto', '<div class="val">' + esc(x.quando) + '</div>') +
+      row('Assicurazione', '<div class="val">' + esc(assTesto(r)) + '</div><div class="hint">Si cambia nella richiesta di preventivo.</div>') +
+      '</div>' +
+      '<div class="card pv-card"><h4>Intervento e tariffa</h4>' +
+      row('Intervento', '<div class="val"><strong>' + esc(r.intervento || '—') + '</strong>' + (x.a.accesso ? ' · ' + esc(x.a.accesso.toLowerCase()) : '') + (r.redo ? ' · reintervento' : '') + '</div>') +
+      row('Voce del tariffario', '<select class="cp-sel" id="cp-voce">' + vociHtml(s.voce) + '</select>' + hintVoce, s.voce ? (s.voceScelta ? '' : ' warn') : ' err', 'cp-voce') +
+      (supp.length ? row('Supplementi', supp.map((v, i) => '<label class="check"><input type="checkbox" id="cp-sup' + i + '" data-sup="' + esc(v.id) + '" ' + (s.supplementi.includes(v.id) ? 'checked' : '') + '> ' + esc(v.nome.replace(/^SUPPLEMENTO:\s*/, '')) + ' (+' + esc(K.euro(v.tariffa)) + ')</label>').join('') +
+        (!s.suppScelti && s.supplementi.length ? '<div class="pv-msg warn">Proposto dall\'intervento: da confermare.</div>' : '')) : '') +
+      row('Convenzione con assicurazione', '<div class="pv-inline" role="radiogroup" aria-label="Convenzione con assicurazione">' +
+          '<label class="check"><input type="radio" name="cp-conv" value="SI" ' + (s.convenzione ? 'checked' : '') + '> SI (tariffa ridotta del ' + esc(K.perc(k.riduzionePerc || c.riduzione_convenzione_perc)) + ')</label>' +
+          '<label class="check"><input type="radio" name="cp-conv" value="NO" ' + (s.convenzione ? '' : 'checked') + '> NO (tariffa intera)</label></div>' +
+        '<div class="hint">' + esc(s.convScelta ? 'Scelta salvata.' : assHint + ' Tocca SI o NO per confermare.') + '</div>', s.convScelta || r.assicurazione ? '' : ' warn') +
+      '</div>' +
+      '<div class="card pv-card"><h4>Quote delle figure</h4>' + quoteHtml(k) + '</div>' +
+      '<div class="card pv-card"><h4>Nota (in fondo a ogni file)</h4><p class="pv-pad cp-nota">' + esc(c.nota || '') + '</p></div>';
+  }
+
+  // ---------- eventi ----------
+  function bind() {
+    const $ = (q) => S.root.querySelector(q);
+    $('#cp-close').onclick = close;
+    $('#cp-back').onclick = back;
+    $('#cp-exp').onclick = openExport;
+    for (const rb of S.root.querySelectorAll('input[name=cp-gr]')) rb.onchange = (e) => {
+      S.gruppo = e.target.value; S.mobileEditor = false;
+      const f = delGruppo(S.gruppo)[0]; S.sel = f ? f.key : null; render();
+    };
+    for (const el of S.root.querySelectorAll('.pv-item')) {
+      el.onclick = (e) => {
+        const k = el.dataset.k;
+        if (e.target.type === 'checkbox') { salva(k, (cp) => { cp.includi = e.target.checked; }); return; }
+        S.sel = k; S.mobileEditor = true; render();
+        const ed = S.root.querySelector('.pv-editor'); if (ed) ed.scrollTop = 0;
+      };
+    }
+    const bk = $('#cp-bk'); if (bk) bk.onclick = () => { S.mobileEditor = false; render(); };
+    const x = S.casi.find((c) => c.key === S.sel);
+    if (!x) return;
+    const k = x.key, s = scelta(x);
+    const on = (id, ev, fn) => { const el = $('#' + id); if (el) el.addEventListener(ev, fn); };
+    on('cp-inc', 'change', (e) => salva(k, (cp) => { cp.includi = e.target.checked; }));
+    on('cp-voce', 'change', (e) => salva(k, (cp) => { cp.voce = e.target.value; if (cp.supplementi === undefined) cp.supplementi = s.supplementi.slice(); }));
+    on('cp-conf', 'click', () => salva(k, (cp) => { cp.voce = s.voce; cp.supplementi = s.supplementi.slice(); }));
+    on('cp-prop', 'click', () => salva(k, (cp) => { cp.voce = s.prop.voce; cp.supplementi = s.prop.supplementi.slice(); }));
+    for (const cb of S.root.querySelectorAll('[data-sup]')) cb.addEventListener('change', () => salva(k, (cp) => {
+      cp.supplementi = Array.from(S.root.querySelectorAll('[data-sup]')).filter((c) => c.checked).map((c) => c.dataset.sup);
+    }));
+    for (const rb of S.root.querySelectorAll('input[name=cp-conv]')) rb.addEventListener('change', (e) => salva(k, (cp) => { cp.convenzione = e.target.value === 'SI'; }));
+  }
+
+  // ---------- esportazione ----------
+  async function saveFile(name, blob) {
+    if (S.dir) {
+      try { const fh = await S.dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return 'cartella'; }
+      catch (e) { console.warn(e); }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    await new Promise((res) => setTimeout(res, 250));
+    return 'download';
+  }
+
+  function casiDaEsportare() {
+    const pronti = [], senzaVoce = [];
+    for (const x of S.casi) {
+      const s = scelta(x);
+      if (!s.includi) continue;
+      const k = calcolo(s);
+      if (!k.ok) { senzaVoce.push(x.r.cognome_nome); continue; }
+      pronti.push({ key: x.key, nome: x.r.cognome_nome, nascita: x.r.nascita, cf: x.r.cf, eseguito: x.eseguito, quando: x.quando,
+        intervento: x.r.intervento, accesso: x.a.accesso || '', assicurazione: assTesto(x.r), drg: x.r.drg, calc: k, avvisi: avvisiCaso(x, s) });
+    }
+    return { pronti, senzaVoce };
+  }
+
+  // regola breve per la finestra di esportazione, per esempio "12,5% − 100,00 €" oppure "100,00 € fissi"
+  function regolaBreve(f, figure) {
+    if (typeof f.euro === 'number') return K.euro(f.euro) + ' fissi';
+    const t = f.toglie && figure.find((x) => x.figura === f.toglie);
+    return K.perc(f.perc) + (t ? ' − ' + K.euro(t.euro) : '');
+  }
+
+  function openExport() {
+    const { pronti, senzaVoce } = casiDaEsportare();
+    const nOp = pronti.filter((c) => c.eseguito).length;
+    const figure = K.schema(cfg()).s.figure;
+    const dlg = document.createElement('div');
+    dlg.className = 'pv-scrim';
+    dlg.innerHTML = '<form class="pv-dlg" role="dialog" aria-modal="true" aria-labelledby="cp-dt">' +
+      '<h3 id="cp-dt">Esporta compensi</h3>' +
+      '<div class="field"><span class="lab">File da creare</span>' +
+      '<label class="check"><input type="checkbox" id="cp-x1" checked> Excel riepilogativo, con tutti i pazienti</label>' +
+      '<label class="check"><input type="checkbox" id="cp-x2" checked> Un PDF per paziente</label>' +
+      '<label class="check"><input type="checkbox" id="cp-x3"> PDF unico con tutti i pazienti</label>' +
+      '<span class="hint">In fondo a ogni file: «' + esc(cfg().nota) + '».</span></div>' +
+      '<div class="field cp-fig" role="group" aria-labelledby="cp-fig-lab">' +
+        '<div class="cp-fig-head"><span class="lab" id="cp-fig-lab">Figure da includere</span><span class="spacer"></span>' +
+        '<button type="button" class="btn small ghost" id="cp-fig-tutte">Tutte</button><button type="button" class="btn small ghost" id="cp-fig-nessuna">Nessuna</button></div>' +
+        '<div class="cp-fig-grid">' + figure.map((f) => '<label class="check"><input type="checkbox" name="cp-fig" value="' + esc(f.figura) + '" checked><span>' + esc(f.figura) + ' <span class="cp-r">' + esc(regolaBreve(f, figure)) + '</span></span></label>').join('') + '</div>' +
+        '<span class="hint" id="cp-fig-info" aria-live="polite"></span></div>' +
+      (window.showDirectoryPicker ? '<div class="field"><span class="lab">Cartella</span><div class="pv-inline"><span id="cp-dirname">' + (S.dir ? '<strong>' + esc(S.dir.name) + '</strong>' : 'Download') + '</span><button type="button" class="btn small" id="cp-dir">Scegli cartella…</button></div></div>' : '<p class="hint">I file vanno nella cartella Download.</p>') +
+      '<p><strong>' + pronti.length + (pronti.length === 1 ? ' paziente' : ' pazienti') + '</strong>' + (nOp ? ' (' + nOp + (nOp === 1 ? ' già operato' : ' già operati') + ')' : '') + '.</p>' +
+      (senzaVoce.length ? '<div class="banner bad"><p>Senza voce del tariffario, restano fuori: ' + senzaVoce.map(esc).join(', ') + '.</p></div>' : '') +
+      '<div id="cp-verif"></div>' +
+      '<div class="bar"><span class="spacer"></span><button type="button" class="btn" id="cp-cancel">Annulla</button><button class="btn primary" type="submit"' + (pronti.length ? '' : ' disabled') + '>Esporta</button></div></form>';
+    S.root.appendChild(dlg);
+    const q = (s) => dlg.querySelector(s);
+    const caselle = [...dlg.querySelectorAll('input[name="cp-fig"]')];
+    const scelte = () => caselle.filter((i) => i.checked).map((i) => i.value);
+    // testo sotto le figure e pazienti con punti da verificare, secondo le figure spuntate
+    const aggiorna = () => {
+      const sel = scelte(), tutte = sel.length === figure.length;
+      q('#cp-fig-info').textContent = !sel.length ? 'Scegli almeno una figura.'
+        : tutte ? 'Tutte le figure: nei file ci sono il totale e il resto della tariffa.'
+        : 'Nei file ' + (sel.length === 1 ? '1 figura' : sel.length + ' figure') + ' su ' + figure.length + ': il totale è la somma di queste, il resto della tariffa non c\'è. Le quote non cambiano.';
+      const dv = pronti.filter((c) => c.avvisi.length || K.vista(c.calc, tutte ? null : sel).avvisi.length);
+      q('#cp-verif').innerHTML = dv.length ? '<div class="banner warn"><p>Con punti da verificare (scritti anche nei file): ' + dv.map((c) => esc(c.nome)).join(', ') + '.</p></div>' : '';
+    };
+    caselle.forEach((i) => { i.onchange = aggiorna; });
+    q('#cp-fig-tutte').onclick = () => { caselle.forEach((i) => { i.checked = true; }); aggiorna(); };
+    q('#cp-fig-nessuna').onclick = () => { caselle.forEach((i) => { i.checked = false; }); aggiorna(); };
+    aggiorna();
+    q('#cp-x1').focus();
+    q('#cp-cancel').onclick = () => dlg.remove();
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') dlg.remove(); });
+    const d = q('#cp-dir');
+    if (d) d.onclick = async () => { try { S.dir = await window.showDirectoryPicker({ id: 'compensi', mode: 'readwrite' }); q('#cp-dirname').innerHTML = '<strong>' + esc(S.dir.name) + '</strong>'; } catch (e) {} };
+    q('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const opt = { xlsx: q('#cp-x1').checked, pdf: q('#cp-x2').checked, pdfUnico: q('#cp-x3').checked };
+      if (!opt.xlsx && !opt.pdf && !opt.pdfUnico) { alert('Scegli almeno un tipo di file.'); return; }
+      const sel = scelte();
+      if (!sel.length) { alert('Scegli almeno una figura.'); return; }
+      opt.figure = sel.length === figure.length ? null : sel;
+      opt.nFigure = figure.length;
+      dlg.remove();
+      await doExport(opt);
+    };
+  }
+
+  async function doExport(opt) {
+    const { pronti, senzaVoce } = casiDaEsportare();
+    if (!pronti.length) return;
+    const c = cfg(), data = new Date(), stamp = isoOggi(data);
+    let n = 0, how = '';
+    try {
+      if (opt.xlsx) {
+        if (!window.ExcelJS) throw new Error('libreria Excel non caricata: ricarica la pagina');
+        const buf = await K.excel(window.ExcelJS, pronti, c, { data, figure: opt.figure }).xlsx.writeBuffer();
+        how = await saveFile('Compensi_LP_' + stamp + '.xlsx', new Blob([buf], { type: XLSX_MIME })); n++;
+      }
+      if (opt.pdf || opt.pdfUnico) {
+        const lib = window.jspdf && window.jspdf.jsPDF;
+        if (!lib) throw new Error('libreria PDF non caricata: ricarica la pagina');
+        if (opt.pdf) for (const k of pronti) { how = await saveFile('Compensi_' + K.nomeFile(k.nome) + '.pdf', K.pdf(lib, [k], c, { data, figure: opt.figure }).output('blob')); n++; }
+        if (opt.pdfUnico) { how = await saveFile('Compensi_LP_' + stamp + '_tutti.pdf', K.pdf(lib, pronti, c, { data, figure: opt.figure }).output('blob')); n++; }
+      }
+      for (const k of pronti) await salva(k.key, (cp) => { cp.esportato = stamp; });
+      alert(n + ' file creati ' + (how === 'cartella' ? 'nella cartella "' + S.dir.name + '"' : 'nella cartella Download') + '.' +
+        (opt.figure ? '\nFigure incluse: ' + opt.figure.length + ' su ' + opt.nFigure + '.' : '') +
+        (senzaVoce.length ? '\n\nSenza voce del tariffario, non esportati: ' + senzaVoce.join(', ') + '.' : ''));
+    } catch (err) {
+      console.error(err); alert('Esportazione non riuscita:\n' + err.message);
+    }
+  }
+
+  window.CompensiLP = { open, close };
 })();
 
 </script>
