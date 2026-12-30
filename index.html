@@ -2188,6 +2188,29 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return out;
   }
 
+  // PDF delle schede (salvato da Word, con testo): righe e celle ricostruite dalla posizione del testo, poi stessa lettura del Word
+  async function righePdf(file) {
+    const pdfjs = await caricaPdfJs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const items = (await (await doc.getPage(i)).getTextContent()).items.filter((it) => it.str && it.str.trim())
+        .map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || 8 }));
+      items.sort((a, b) => b.y - a.y || a.x - b.x);
+      const righe = [];
+      for (const it of items) { const r = righe.find((r) => Math.abs(r.y - it.y) <= Math.max(2, it.h * 0.35)); if (r) r.items.push(it); else righe.push({ y: it.y, items: [it] }); }
+      for (const r of righe.sort((a, b) => b.y - a.y)) {
+        const its = r.items.sort((a, b) => a.x - b.x), celle = [], cx = [];
+        let fine = -1e9;
+        for (const it of its) { if (it.x - fine > Math.max(8, it.h * 1.2) || !celle.length) { celle.push(it.s); cx.push([it.x, it.x + it.w]); } else { celle[celle.length - 1] += (it.x - fine > it.h * 0.15 ? " " : "") + it.s; cx[cx.length - 1][1] = it.x + it.w; } fine = it.x + it.w; }
+        const testi = celle.map((c) => c.replace(/\s+/g, " ").trim());
+        const uno = testi.filter((x) => x.length === 1 && /[A-Z0-9]/i.test(x)), isCf = uno.length >= 10;
+        out.push({ t: isCf ? testi.filter((x) => !(x.length === 1 && /[A-Z0-9]/i.test(x))).join(" ") + " " + uno.join("") : testi.join("  "), celle: testi, cx: cx.map(([a, b]) => (a + b) / 2), x0: cx.map(([a]) => a), pdf: true, cf: isCf ? uno.join("") : null });
+      }
+    }
+    return out;
+  }
+
   function schedeDaRighe(righe) {
     // una scheda per ogni "MODULO PRENOTAZIONE RICOVERO"; le righe sopra il titolo (S, SOSPESO, STUDIO) sono della scheda che segue
     const schede = []; let corrente = null, sopra = [];
@@ -2254,7 +2277,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const te = trova(/TERAPIA FARMACOLOGICA:?\s*([☐☒☑✓✔])\s*S[IÌ]\s*([☐☒☑✓✔])\s*NO/);
     a.terapia = te ? (box(te[1]) ? true : box(te[2]) ? false : null) : null;
     const ih = T.findIndex((r) => r.celle && /FARMACO/.test(r.u) && /POSOLOGIA/.test(r.u));
-    if (ih >= 0) for (let k = ih + 1; k < T.length && T[k].celle; k++) { const f = T[k].celle.slice(0, 4).map(U_); if (f.some(Boolean)) a.farmaci.push(f); }
+    // PDF: le celle vuote non hanno testo. Bordi delle colonne: le intestazioni sono centrate nella colonna, il bordo sinistro
+    // della prima si ricava dai dati (allineati a sinistra); poi ogni cella va nella colonna in cui inizia
+    const fine = (k) => k >= T.length || !T[k].celle || (T[k].pdf && /TIMBRO|FIRMA|MODULO PRENOTAZIONE/.test(T[k].u));
+    const righeF = []; if (ih >= 0) for (let k = ih + 1; !fine(k); k++) righeF.push(T[k]);
+    const h = (T[ih]?.cx || []).slice(0, 4), bordi = [];
+    if (T[ih]?.pdf && h.length >= 2 && righeF.length) { bordi.push(Math.min(...righeF.map((r) => r.x0[0])) - 4); h.forEach((c, n) => { if (n < h.length - 1) bordi.push(2 * c - bordi[n]); }); }
+    const colonne = (r) => { if (!bordi.length) return [...r.celle, "", "", "", ""].slice(0, 4);
+      const f = ["", "", "", ""]; r.celle.forEach((c, i) => { let j = 0; bordi.forEach((b, n) => { if (r.x0[i] >= b - 2) j = n; }); f[j] = f[j] ? f[j] + " " + c : c; }); return f; };
+    for (const r of righeF) { const f = colonne(r).map(U_); if (f.some(Boolean)) a.farmaci.push(f); }
     if (a.farmaci.length && a.terapia == null) a.terapia = true;
     a.esami = [...new Set(a.esami)]; a.esami_dubbi = [...new Set(a.esami_dubbi)];
     return controllaCf(normalizzaStato(a));
@@ -2271,7 +2302,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         } else if (/\.docx$/i.test(f.name)) {
           const r = schedeDaRighe(await righeDocx(f)).filter((x) => x.cognome || x.nome);
           if (!r.length) avvisi.push(`${f.name}: nessuna scheda riconosciuta nel documento.`); schede.push(...r.map((x) => ({ ...x, _file: f.name })));
-        } else avvisi.push(`${f.name}: formato non supportato (usa .json o .docx).`);
+        } else if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
+          const righe = await righePdf(f), r = schedeDaRighe(righe).filter((x) => x.cognome || x.nome);
+          if (!r.length) avvisi.push(righe.length < 5 ? `${f.name}: è una scansione senza testo. Usa "Aggiungi da file" nella Lista d'attesa (una scheda alla volta, con il modulo accanto).` : `${f.name}: nessuna scheda riconosciuta nel PDF.`);
+          schede.push(...r.map((x) => ({ ...x, _file: f.name })));
+        } else avvisi.push(`${f.name}: formato non supportato (usa .docx, .pdf o .json).`);
       } catch { avvisi.push(`${f.name}: file non leggibile.`); }
     }
     return { schede, avvisi };
@@ -2530,8 +2565,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       <div class="loc-bar">${fileBtn}</div>
       <div class="loc-bar"><button class="btn small" data-act="loc-backup">Scarica backup</button>
         <label class="btn small" for="loc-imp">Importa backup…</label><input type="file" id="loc-imp" accept=".json,application/json" hidden></div>
-      <div class="loc-bar"><label class="btn small primary" for="loc-sch">Importa schede…</label><input type="file" id="loc-sch" accept=".json,.docx" multiple hidden>
-        <span class="hint">Schede Word (anche il file unico) o backup JSON della chat delle schede: tutti i dati del paziente.</span></div>
+      <div class="loc-bar"><label class="btn small primary" for="loc-sch">Importa schede…</label><input type="file" id="loc-sch" accept=".json,.docx,.pdf,application/pdf" multiple hidden>
+        <span class="hint">Schede Word o PDF salvati da Word (anche il file unico) o backup JSON della chat delle schede: tutti i dati del paziente. I PDF scansionati non hanno testo: per quelli usa "Aggiungi da file".</span></div>
       <div class="loc-bar"><label class="btn small" for="loc-xlsx">Importa da Excel…</label><input type="file" id="loc-xlsx" accept=".xlsx" hidden>
         <span class="hint">Lista operatoria Excel con i fogli SSN, LIBERA PROFESSIONE (o SOLVENTI), STUDI, SOSPESI, OPERATI: la conversione avviene su questo PC.</span></div>
     </div>
