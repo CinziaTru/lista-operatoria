@@ -6183,6 +6183,31 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
   // ---------- file ----------
   const oggiDmy = (d) => { d = d || new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
   const nomeFile = (s) => U(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  // PDF di un paziente senza cognome e nome: data dell'esportazione, numero della riga nell'Excel della stessa esportazione, iniziali
+  // (per esempio "Compensi_LP_2026-12-30_03_RM.pdf")
+  const nomePdf = (stamp, i, n, ini) => {
+    const l = U(ini).replace(/[^A-Z]/g, '');
+    return 'Compensi_LP_' + stamp + '_' + String(i + 1).padStart(Math.max(2, String(n).length), '0') + (l ? '_' + l : '') + '.pdf';
+  };
+
+  // ---------- paziente nel PDF: solo iniziali e sesso ----------
+  const iniziale = (s) => { const m = U(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[A-Z]/); return m ? m[0] : ''; };
+  // iniziali di cognome e nome ("ROSSI" "MARIO" → "R.M."); se mancano, dalle parole del nome completo
+  function iniziali(cognome, nome, completo) {
+    let l = [iniziale(cognome), iniziale(nome)].filter(Boolean);
+    if (!l.length) l = U(completo).split(' ').map(iniziale).filter(Boolean);
+    return l.length ? l.join('.') + '.' : '';
+  }
+  // "M" o "F" dalla scheda; se manca, dal codice fiscale: per le donne il giorno di nascita è aumentato di 40
+  // (con l'omocodia le cifre del giorno possono essere lettere: L=0 M=1 N=2 P=3 Q=4 R=5 S=6 T=7 U=8 V=9)
+  function sessoPaziente(sesso, cf) {
+    const s = U(sesso);
+    if (s === 'M' || s === 'F') return s;
+    const c = U(cf).replace(/ /g, '');
+    if (!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(c)) return '';
+    const g = Number(c.slice(9, 11).replace(/[LMNPQRSTUV]/g, (ch) => String('LMNPQRSTUV'.indexOf(ch))));
+    return g >= 1 && g <= 31 ? 'M' : g >= 41 && g <= 71 ? 'F' : '';
+  }
 
   /**
    * Excel riepilogativo: foglio "Compensi" (una riga per paziente, con formule) e foglio "Schema" (percentuali e importi).
@@ -6312,7 +6337,8 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
 
   /**
    * PDF: una pagina per paziente. Testo scritto nella pagina (niente campi o annotazioni), font standard del PDF.
-   * caso: come per excel(), più { assicurazione, drg }
+   * caso: come per excel(), più { iniziali, sesso }. Del paziente il PDF mostra solo iniziali e sesso;
+   * non ha DRG, calcolo della base, numero di figure e avvisi (gli avvisi restano nell'app e nell'Excel).
    */
   function pdf(jsPDF, casi, c, opz) {
     opz = opz || {};
@@ -6321,10 +6347,26 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
     doc.setProperties({ title: 'Compensi équipe – libera professione', creator: 'Lista Operatoria' });
     const W = 595.28, H = 841.89, M = 48, R = W - M;
-    const INK = [18, 32, 28], MUTED = [75, 95, 90], LINE = [210, 221, 218], ACC = [11, 110, 95], BAD = [156, 47, 28], ZEBRA = [241, 245, 244], BAD_BG = [250, 223, 216];
+    const INK = [18, 32, 28], MUTED = [75, 95, 90], LINE = [210, 221, 218], ACC = [11, 110, 95], BAD = [156, 47, 28], ZEBRA = [241, 245, 244];
     const col = (c3) => doc.setTextColor(c3[0], c3[1], c3[2]);
     const font = (stile, size) => { doc.setFont('helvetica', stile); doc.setFontSize(size); };
     const quando = oggiDmy(opz.data);
+    // simbolo del sesso disegnato a linee (♂ e ♀ non ci sono nei font standard del PDF); yb = linea di base del testo
+    const simboloSesso = (sx, xs, yb) => {
+      doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setFillColor(INK[0], INK[1], INK[2]); doc.setLineWidth(1.1);
+      const r = 3.2, cx = xs + r + 0.6;
+      if (sx === 'F') {
+        const cy = yb - 6.6;
+        doc.circle(cx, cy, r, 'S');
+        doc.line(cx, cy + r, cx, yb + 1.4);
+        doc.line(cx - 2.5, yb - 1.1, cx + 2.5, yb - 1.1);
+      } else {
+        const cy = yb - 3.4, d = r * Math.SQRT1_2, ex = cx + d + 5, ey = cy - d - 5;
+        doc.circle(cx, cy, r, 'S');
+        doc.line(cx + d, cy - d, ex - 1.6, ey + 1.6);
+        doc.triangle(ex, ey, ex - 4.2, ey + 0.9, ex - 0.9, ey + 4.2, 'F');
+      }
+    };
 
     casi.forEach((k, idx) => {
       if (idx) doc.addPage();
@@ -6344,31 +6386,16 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       };
 
       sezione('Paziente');
-      voce('Cognome e nome', k.nome, true);
-      voce('Data di nascita', k.nascita);
-      voce('Codice fiscale', k.cf);
-      voce(k.eseguito ? 'Intervento eseguito' : 'Ricovero previsto', k.quando);
-      voce('Assicurazione', k.assicurazione);
-      voce('Convenzione con assicurazione', x.convenzione ? 'SI (riduzione ' + perc(x.riduzionePerc) + ')' : 'NO');
+      voce('Iniziali', k.iniziali || iniziali('', '', k.nome), true);
+      const sx = sessoPaziente(k.sesso, '');
+      font('normal', 9); col(MUTED); doc.text('Sesso', M, y);
+      if (sx) simboloSesso(sx, M + 150, y); else { font('normal', 10); col(INK); doc.text('—', M + 150, y); }
+      y += 14.5;
       y += 8;
       sezione('Intervento');
       voce('Intervento (dalla lista)', k.intervento + (k.accesso ? ' · accesso: ' + k.accesso.toLowerCase() : ''));
       voce('Voce del tariffario', etichetta(x.voce), true);
       for (const s of x.supp) voce('Supplemento', etichetta(s));
-      if (k.drg) voce('DRG della richiesta', k.drg);
-      y += 8;
-
-      sezione('Calcolo della base');
-      const importo = (lab, val, opz2) => {
-        opz2 = opz2 || {};
-        font(opz2.bold ? 'bold' : 'normal', 10); col(INK);
-        doc.text(lab, M, y); doc.text(euro(val), R, y, { align: 'right' }); y += 15;
-      };
-      importo('Tariffa della voce', x.tariffa);
-      for (const s of x.supp) importo('Supplemento', s.tariffa);
-      if (x.convenzione) importo('Riduzione ' + perc(x.riduzionePerc) + ' (convenzione con assicurazione)', -x.riduzione);
-      doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.setLineWidth(0.6); doc.line(M, y - 10, R, y - 10);
-      y += 2; importo('Base di calcolo', x.base, { bold: true });
       y += 8;
 
       sezione('Quote delle figure');
@@ -6388,8 +6415,8 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setLineWidth(0.9); doc.line(M, y, R, y);
       y += 15;
       font('bold', 10.5); col(INK);
-      doc.text(v.tutte ? 'Totale alle figure' : 'Totale delle figure incluse', cx1, y); font('normal', 9.5); col(MUTED);
-      doc.text(v.tutte ? (x.tariffaBassa ? 'tutta la base (tariffa bassa)' : perc(x.percTot) + ' della base') : v.n + (v.n === 1 ? ' figura' : ' figure') + ' su ' + v.N + ' dello schema', cx2, y);
+      doc.text(v.tutte ? 'Totale alle figure' : 'Totale delle figure incluse', cx1, y);
+      if (v.tutte) { font('normal', 9.5); col(MUTED); doc.text(x.tariffaBassa ? 'tutta la base (tariffa bassa)' : perc(x.percTot) + ' della base', cx2, y); }
       font('bold', 10.5); col(v.totale < 0 ? BAD : INK); doc.text(euro(v.totale), cx3, y, { align: 'right' });
       y += 16;
       if (v.tutte) {
@@ -6409,16 +6436,6 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
         col(INK); doc.text(righe, M + 10, y + 15); y += h;
       }
 
-      const avvisi = (k.avvisi || []).concat(v.avvisi);
-      if (avvisi.length) {
-        y += 8;
-        font('bold', 9.5);
-        const righe = doc.splitTextToSize('Da verificare: ' + avvisi.join(' · '), R - M - 20);
-        const h = 12 * righe.length + 12;
-        doc.setFillColor(BAD_BG[0], BAD_BG[1], BAD_BG[2]); doc.rect(M, y, R - M, h, 'F');
-        col(BAD); doc.text(righe, M + 10, y + 15); y += h;
-      }
-
       // nota in fondo alla pagina, sopra il piè di pagina
       font('bold', 10);
       const nota = doc.splitTextToSize('Nota: ' + S.nota, R - M - 24);
@@ -6434,7 +6451,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
     return doc;
   }
 
-  return { r2, euro, perc, U, schema, controllaCoerenza, etichetta, gruppi, supplementi, isSupplemento, componenti, proponi, calcola, notaTariffaBassa, vista, excel, pdf, oggiDmy, nomeFile, REGOLE };
+  return { r2, euro, perc, U, schema, controllaCoerenza, etichetta, gruppi, supplementi, isSupplemento, componenti, proponi, calcola, notaTariffaBassa, vista, excel, pdf, oggiDmy, nomeFile, nomePdf, iniziali, sessoPaziente, REGOLE };
 });
 
 </script>
@@ -6701,6 +6718,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       const k = calcolo(s);
       if (!k.ok) { senzaVoce.push(x.r.cognome_nome); continue; }
       pronti.push({ key: x.key, nome: x.r.cognome_nome, nascita: x.r.nascita, cf: x.r.cf, eseguito: x.eseguito, quando: x.quando,
+        iniziali: K.iniziali(x.p.cognome, x.p.nome, x.r.cognome_nome), sesso: K.sessoPaziente(x.a.sesso || x.p.sesso, x.r.cf || x.a.cf),
         intervento: x.r.intervento, accesso: x.a.accesso || '', assicurazione: assTesto(x.r), drg: x.r.drg, calc: k, avvisi: avvisiCaso(x, s) });
     }
     return { pronti, senzaVoce };
@@ -6747,7 +6765,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
         : tutte ? 'Tutte le figure: nei file ci sono il totale e il resto della tariffa.'
         : 'Nei file ' + (sel.length === 1 ? '1 figura' : sel.length + ' figure') + ' su ' + figure.length + ': il totale è la somma di queste, il resto della tariffa non c\'è. Le quote non cambiano.';
       const dv = pronti.filter((c) => c.avvisi.length || K.vista(c.calc, tutte ? null : sel).avvisi.length);
-      q('#cp-verif').innerHTML = dv.length ? '<div class="banner warn"><p>Con punti da verificare (scritti anche nei file): ' + dv.map((c) => esc(c.nome)).join(', ') + '.</p></div>' : '';
+      q('#cp-verif').innerHTML = dv.length ? '<div class="banner warn"><p>Con punti da verificare (scritti nell\'Excel, non nel PDF): ' + dv.map((c) => esc(c.nome)).join(', ') + '.</p></div>' : '';
     };
     caselle.forEach((i) => { i.onchange = aggiorna; });
     q('#cp-fig-tutte').onclick = () => { caselle.forEach((i) => { i.checked = true; }); aggiorna(); };
@@ -6785,7 +6803,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       if (opt.pdf || opt.pdfUnico) {
         const lib = window.jspdf && window.jspdf.jsPDF;
         if (!lib) throw new Error('libreria PDF non caricata: ricarica la pagina');
-        if (opt.pdf) for (const k of pronti) { how = await saveFile('Compensi_' + K.nomeFile(k.nome) + '.pdf', K.pdf(lib, [k], c, { data, figure: opt.figure }).output('blob')); n++; }
+        if (opt.pdf) for (const [i, k] of pronti.entries()) { how = await saveFile(K.nomePdf(stamp, i, pronti.length, k.iniziali), K.pdf(lib, [k], c, { data, figure: opt.figure }).output('blob')); n++; }
         if (opt.pdfUnico) { how = await saveFile('Compensi_LP_' + stamp + '_tutti.pdf', K.pdf(lib, pronti, c, { data, figure: opt.figure }).output('blob')); n++; }
       }
       for (const k of pronti) await salva(k.key, (cp) => { cp.esportato = stamp; });
