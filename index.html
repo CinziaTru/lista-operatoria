@@ -6394,6 +6394,7 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       y += 8;
       sezione('Intervento');
       voce('Intervento (dalla lista)', k.intervento + (k.accesso ? ' · accesso: ' + k.accesso.toLowerCase() : ''));
+      if (k.dataPrevista) voce('Data prevista dell\'intervento', k.dataPrevista, true);
       voce('Voce del tariffario', etichetta(x.voce), true);
       for (const s of x.supp) voce('Supplemento', etichetta(s));
       y += 8;
@@ -6719,7 +6720,10 @@ window.PREV_PDF_FONTS = {"R": "AAEAAAAOAIAAAwBgR0RFRgTIBNUAAFOQAAAAWEdQT1MAGQAMA
       if (!k.ok) { senzaVoce.push(x.r.cognome_nome); continue; }
       pronti.push({ key: x.key, nome: x.r.cognome_nome, nascita: x.r.nascita, cf: x.r.cf, eseguito: x.eseguito, quando: x.quando,
         iniziali: K.iniziali(x.p.cognome, x.p.nome, x.r.cognome_nome), sesso: K.sessoPaziente(x.a.sesso || x.p.sesso, x.r.cf || x.a.cf),
-        intervento: x.r.intervento, accesso: x.a.accesso || '', assicurazione: assTesto(x.r), drg: x.r.drg, calc: k, avvisi: avvisiCaso(x, s) });
+        intervento: x.r.intervento, accesso: x.a.accesso || '',
+        // data prevista dell'intervento: solo per i pazienti già in programma (non ancora operati)
+        dataPrevista: !x.eseguito && x.a.stato === 'programmato' && x.a.dataProgrammata ? dmy(x.a.dataProgrammata) : '',
+        assicurazione: assTesto(x.r), drg: x.r.drg, calc: k, avvisi: avvisiCaso(x, s) });
     }
     return { pronti, senzaVoce };
   }
